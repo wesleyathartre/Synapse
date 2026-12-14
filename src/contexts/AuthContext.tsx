@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { getSegmentLabels, type SegmentCode, type SegmentLabels } from '@/lib/segment';
 
 export interface User {
   id: string;
@@ -12,6 +13,8 @@ export interface User {
 }
 
 export interface OrgState {
+  name?: string;
+  segment?: SegmentCode;
   status: string;
   blocked: boolean;
   reason: string | null;
@@ -74,3 +77,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 }
 
 export const useAuth = () => useContext(Ctx);
+export const useSegment = (): SegmentLabels => {
+  const { org } = useContext(Ctx);
+  return getSegmentLabels(org?.segment);
+};

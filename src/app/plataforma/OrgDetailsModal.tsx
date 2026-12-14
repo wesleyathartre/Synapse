@@ -13,6 +13,7 @@ import {
   Empty,
 } from '@/components/ui';
 import { PLAN_CODES, PLANS, type PlanDef } from '@/lib/plans';
+import { SEGMENT_OPTIONS, normalizeSegment } from '@/lib/segment';
 import { formatDate } from '@/lib/format';
 import {
   Loader2,
@@ -43,6 +44,7 @@ interface OrgDetail {
   id: string;
   name: string;
   slug: string;
+  segment: string;
   plan: string;
   status: string;
   seatLimit: number;
@@ -108,8 +110,9 @@ export function OrgDetailsModal({
   const [msg, setMsg] = useState('');
   const [busyUser, setBusyUser] = useState<string | null>(null);
 
-  // Campos editáveis da corretora
+  // Campos editáveis da empresa
   const [name, setName] = useState('');
+  const [segment, setSegment] = useState('SEGUROS');
   const [plan, setPlan] = useState('');
   const [status, setStatus] = useState('');
   const [seatLimit, setSeatLimit] = useState(5);
@@ -133,6 +136,7 @@ export function OrgDetailsModal({
       setOrg(data.org);
       setMetrics(data.metrics);
       setName(data.org.name);
+      setSegment(normalizeSegment(data.org.segment));
       setPlan(data.org.plan);
       setStatus(data.org.status);
       setSeatLimit(data.org.seatLimit);
@@ -166,7 +170,7 @@ export function OrgDetailsModal({
       const res = await fetch(`/api/platform/orgs/${orgId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, plan, status, seatLimit, trialEndsAt: trialEndsAt || null, internalNotes: notes }),
+        body: JSON.stringify({ name, segment, plan, status, seatLimit, trialEndsAt: trialEndsAt || null, internalNotes: notes }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -330,6 +334,13 @@ export function OrgDetailsModal({
               </Field>
               <Field label="Slug (identificador)">
                 <Input value={org.slug} disabled className="bg-slate-50 text-slate-400" />
+              </Field>
+              <Field label="Segmento (somente dono da plataforma altera)">
+                <Select value={segment} onChange={(e) => setSegment(e.target.value)}>
+                  {SEGMENT_OPTIONS.map((s) => (
+                    <option key={s.code} value={s.code}>{s.label}</option>
+                  ))}
+                </Select>
               </Field>
               <Field label="Plano">
                 <Select value={plan} onChange={(e) => setPlan(e.target.value)}>

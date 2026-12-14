@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession, signToken, setSessionCookie, clearSessionCookie, getImpersonatorToken } from '@/lib/auth';
 import { evalOrgAccess, BLOCK_MESSAGE } from '@/lib/org-access';
+import { normalizeSegment, type SegmentCode } from '@/lib/segment';
 
 export async function GET() {
   const session = await getSession();
@@ -29,18 +30,42 @@ export async function GET() {
     permissions: fresh.permissions ?? [],
   };
 
-  // Situação da corretora (bloqueio de trial vencido / suspensão). OWNER nunca é bloqueado.
-  let org: { status: string; blocked: boolean; reason: string | null; message: string | null } = {
-    status: 'ACTIVE', blocked: false, reason: null, message: null,
+  // Situação e perfil da organização (bloqueio de trial vencido / suspensão). OWNER nunca é bloqueado.
+  let org: {
+    name: string;
+    segment: SegmentCode;
+    status: string;
+    blocked: boolean;
+    reason: string | null;
+    message: string | null;
+  } = {
+    name: 'Synapse CRM',
+    segment: 'SEGUROS',
+    status: 'ACTIVE',
+    blocked: false,
+    reason: null,
+    message: null,
   };
-  if (fresh.role !== 'OWNER') {
-    const o = await prisma.organization.findUnique({
-      where: { id: fresh.orgId },
-      select: { status: true, trialEndsAt: true },
-    });
-    if (o) {
+
+  const o = await prisma.organization.findUnique({
+    where: { id: fresh.orgId },
+    select: { name: true, segment: true, status: true, trialEndsAt: true },
+  });
+  if (o) {
+    if (fresh.role === 'OWNER') {
+      org = {
+        name: o.name,
+        segment: normalizeSegment(o.segment),
+        status: o.status,
+        blocked: false,
+        reason: null,
+        message: null,
+      };
+    } else {
       const access = evalOrgAccess(o.status, o.trialEndsAt);
       org = {
+        name: o.name,
+        segment: normalizeSegment(o.segment),
         status: o.status,
         blocked: !access.ok,
         reason: access.reason ?? null,

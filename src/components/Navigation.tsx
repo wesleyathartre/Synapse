@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, useSegment } from '@/contexts/AuthContext';
 import { initials, cx } from '@/lib/format';
 import { canAccessKey, moduleKeyForPath } from '@/lib/permissions';
 import {
@@ -61,7 +61,8 @@ export const OWNER_NAV = [
 // ------- Sidebar (desktop) -------
 export function Sidebar() {
   const pathname = usePathname();
-  const { user, logout } = useAuth();
+  const { user, org, logout } = useAuth();
+  const labels = useSegment();
 
   // OWNER da plataforma nao usa os menus operacionais do cliente.
   const visibleNav =
@@ -75,10 +76,12 @@ export function Sidebar() {
     <aside className="hidden md:flex w-60 shrink-0 bg-slate-900 text-white flex-col h-full">
       <div className="px-5 py-5 flex items-center gap-2.5 border-b border-white/10">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo-mark.png" alt="Synapse CRM" className="w-9 h-9 rounded-lg" />
-        <div className="leading-tight">
-          <p className="font-bold text-sm">Synapse CRM</p>
-          <p className="text-[11px] text-slate-400">Corretor de Seguros</p>
+        <img src="/logo-mark.png" alt="Synapse CRM" className="w-9 h-9 rounded-lg shrink-0" />
+        <div className="leading-tight min-w-0">
+          <p className="font-bold text-sm truncate">{org?.name || 'Synapse CRM'}</p>
+          <p className="text-[11px] text-slate-400 truncate">
+            {user?.role === 'OWNER' ? 'Plataforma' : labels.sellerHeaderSubtitle}
+          </p>
         </div>
       </div>
 
@@ -156,7 +159,7 @@ export function Sidebar() {
                 <div className="flex-1 min-w-0 leading-tight">
                   <p className="text-sm font-semibold truncate">{user.name}</p>
                   <p className="text-[11px] text-slate-400 truncate">
-                    {user.role === 'OWNER' ? 'Plataforma' : user.role === 'ADMIN' ? 'Administrador' : 'Corretor'}
+                    {user.role === 'OWNER' ? 'Plataforma' : user.role === 'ADMIN' ? 'Administrador' : labels.sellerSingular}
                   </p>
                 </div>
               </>
@@ -216,13 +219,13 @@ export function MobileNav() {
 
 // ------- Topbar (mobile header) -------
 export function MobileHeader() {
-  const { user } = useAuth();
+  const { user, org } = useAuth();
   return (
     <header className="md:hidden sticky top-0 z-30 bg-slate-900 text-white px-4 py-3 flex items-center justify-between safe-top">
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 min-w-0">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo-mark.png" alt="Synapse CRM" className="w-7 h-7 rounded-md" />
-        <span className="font-bold text-sm">Synapse CRM</span>
+        <img src="/logo-mark.png" alt="Synapse CRM" className="w-7 h-7 rounded-md shrink-0" />
+        <span className="font-bold text-sm truncate max-w-[190px]">{org?.name || 'Synapse CRM'}</span>
       </div>
       <Link href="/conta" title="Minha conta" className="w-8 h-8 rounded-full bg-brand-600 flex items-center justify-center text-xs font-bold">
         {user ? initials(user.name) : '•'}

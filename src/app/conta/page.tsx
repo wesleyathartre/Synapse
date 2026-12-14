@@ -3,11 +3,12 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, useSegment } from '@/contexts/AuthContext';
+import { SEGMENT_OPTIONS } from '@/lib/segment';
 import { Card, Field, Input, Button, Modal } from '@/components/ui';
 import { formatDateTime } from '@/lib/format';
 import {
-  UserCog, ShieldCheck, Download, Trash2, KeyRound, Mail, ArrowLeft, Loader2, CheckCircle2, Bell,
+  UserCog, ShieldCheck, Download, Trash2, KeyRound, Mail, ArrowLeft, Loader2, CheckCircle2, Bell, Building2,
 } from 'lucide-react';
 
 interface Account {
@@ -25,15 +26,20 @@ interface Account {
 
 export default function ContaPage() {
   const router = useRouter();
-  const { logout } = useAuth();
+  const { logout, refresh } = useAuth();
+  const labels = useSegment();
   const [acc, setAcc] = useState<Account | null>(null);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState('');
 
-  // perfil
+  // perfil & empresa
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [marketing, setMarketing] = useState(false);
+  const [orgName, setOrgName] = useState('');
+  const [orgSegment, setOrgSegment] = useState('SEGUROS');
+  const [savingOrg, setSavingOrg] = useState(false);
+  const [orgError, setOrgError] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
 
   // senha
@@ -62,6 +68,10 @@ export default function ContaPage() {
       setName(data.user.name);
       setPhone(data.user.phone || '');
       setMarketing(data.user.marketingConsent);
+    }
+    if (data.organization) {
+      setOrgName(data.organization.name || '');
+      setOrgSegment(data.organization.segment || 'SEGUROS');
     }
     // Notificações
     const notifyRes = await fetch('/api/account/notify');
@@ -92,9 +102,34 @@ export default function ContaPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, phone, marketingConsent: marketing }),
       });
-      if (res.ok) flash('Perfil atualizado com sucesso.');
+      if (res.ok) {
+        await refresh();
+        flash('Perfil atualizado com sucesso.');
+      }
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const saveOrgName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingOrg(true);
+    setOrgError('');
+    try {
+      const res = await fetch('/api/account', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orgName }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setOrgError(data.error || 'Não foi possível salvar o nome da empresa.');
+        return;
+      }
+      await refresh();
+      flash('Nome da empresa atualizado.');
+    } finally {
+      setSavingOrg(false);
     }
   };
 
@@ -179,7 +214,7 @@ export default function ContaPage() {
             <Field label="Nome"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
             <Field label="Telefone"><Input value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
             <Field label="E-mail"><Input value={acc?.email || ''} disabled className="bg-slate-50 text-slate-500" /></Field>
-            <Field label="Perfil"><Input value={acc?.role === 'ADMIN' ? 'Administrador' : 'Corretor'} disabled className="bg-slate-50 text-slate-500" /></Field>
+            <Field label="Perfil"><Input value={acc?.role === 'OWNER' ? 'Plataforma' : acc?.role === 'ADMIN' ? 'Administrador' : labels.sellerSingular} disabled className="bg-slate-50 text-slate-500" /></Field>
           </div>
           <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
             <input type="checkbox" checked={marketing} onChange={(e) => setMarketing(e.target.checked)} className="accent-brand-600" />
@@ -191,6 +226,36 @@ export default function ContaPage() {
           </div>
         </form>
       </Card>
+
+      {/* Empresa ("placa" no sistema) — editável por ADMIN */}
+      {acc?.role === 'ADMIN' && (
+        <Card className="p-5 mb-6">
+          <div className="flex items-center gap-2 mb-4">
+            <Building2 size={18} className="text-brand-600" />
+            <h2 className="font-bold text-slate-800">Dados da {labels.orgSingular.toLowerCase()}</h2>
+          </div>
+          <form onSubmit={saveOrgName} className="space-y-4">
+            {orgError && <div className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">{orgError}</div>}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Field label={`Nome da ${labels.orgSingular.toLowerCase()} (exibido no menu)`}>
+                <Input value={orgName} onChange={(e) => setOrgName(e.target.value)} required minLength={2} maxLength={80} />
+              </Field>
+              <Field label="Segmento (definido na criação)">
+                <Input
+                  value={SEGMENT_OPTIONS.find((s) => s.code === orgSegment)?.label || orgSegment}
+                  disabled
+                  className="bg-slate-50 text-slate-500"
+                />
+              </Field>
+            </div>
+            <div className="flex justify-end">
+              <Button type="submit" variant="secondary" disabled={savingOrg}>
+                {savingOrg ? 'Salvando...' : 'Atualizar nome'}
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
 
       {/* Senha */}
       <Card className="p-5 mb-6">

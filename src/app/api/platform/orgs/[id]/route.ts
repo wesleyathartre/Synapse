@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireOwner } from '@/lib/auth-guard';
 import { isPlanCode, isOrgStatus } from '@/lib/plans';
+import { isSegmentCode } from '@/lib/segment';
 import { getSeatLimit } from '@/lib/plans-service';
 import { audit, getClientIp, getUserAgent } from '@/lib/audit';
 
@@ -50,6 +51,12 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const data: Record<string, unknown> = {};
 
   if (typeof body.name === 'string' && body.name.trim()) data.name = body.name.trim();
+
+  if (body.segment !== undefined) {
+    const segment = String(body.segment).toUpperCase();
+    if (!isSegmentCode(segment)) return NextResponse.json({ error: 'Segmento inválido.' }, { status: 400 });
+    data.segment = segment;
+  }
 
   if (body.status !== undefined) {
     const status = String(body.status).toUpperCase();

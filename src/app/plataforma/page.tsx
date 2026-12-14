@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { Card, Badge, Button, Input, Select, Field, Modal, Empty, StatCard } from '@/components/ui';
 import { PLANS, PLAN_CODES, type PlanDef } from '@/lib/plans';
+import { SEGMENT_OPTIONS, normalizeSegment } from '@/lib/segment';
 import { formatDate } from '@/lib/format';
 import { Building2, Plus, Loader2, PlayCircle, PauseCircle, Users, Sparkles, Search, Settings2 } from 'lucide-react';
 import { OrgDetailsModal } from './OrgDetailsModal';
@@ -13,6 +14,7 @@ interface OrgRow {
   id: string;
   name: string;
   slug: string;
+  segment: string;
   plan: string;
   status: string;
   seatLimit: number;
@@ -23,6 +25,7 @@ interface OrgRow {
 
 interface FormState {
   name: string;
+  segment: string;
   plan: string;
   status: string;
   adminName: string;
@@ -32,6 +35,7 @@ interface FormState {
 
 const EMPTY_FORM: FormState = {
   name: '',
+  segment: 'SEGUROS',
   plan: 'PROFISSIONAL',
   status: 'TRIAL',
   adminName: '',
@@ -141,7 +145,11 @@ export default function PlataformaPage() {
         return;
       }
       setShowForm(false);
-      setCreated(`Corretora "${data.org.name}" criada com ${data.catalog.insurers} seguradoras e ${data.catalog.products} produtos.`);
+      setCreated(
+        data.catalog?.insurers
+          ? `Empresa "${data.org.name}" criada com ${data.catalog.insurers} seguradoras e ${data.catalog.products} produtos.`
+          : `Empresa "${data.org.name}" criada no segmento ${SEGMENT_OPTIONS.find((s) => s.code === data.org.segment)?.label || data.org.segment}.`,
+      );
       await load();
     } finally {
       setSaving(false);
@@ -243,7 +251,8 @@ export default function PlataformaPage() {
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
                 <tr>
-                  <th className="text-left px-4 py-3 font-semibold">Corretora</th>
+                  <th className="text-left px-4 py-3 font-semibold">Empresa</th>
+                  <th className="text-left px-4 py-3 font-semibold">Segmento</th>
                   <th className="text-left px-4 py-3 font-semibold">Situação</th>
                   <th className="text-left px-4 py-3 font-semibold">Plano</th>
                   <th className="text-left px-4 py-3 font-semibold">Usuários</th>
@@ -254,12 +263,19 @@ export default function PlataformaPage() {
               <tbody className="divide-y divide-slate-100">
                 {visibleOrgs.map((o) => {
                   const meta = STATUS_META[o.status] || { label: o.status, color: 'slate' };
+                  const segCode = normalizeSegment(o.segment);
+                  const segMeta = SEGMENT_OPTIONS.find((s) => s.code === segCode);
                   const busy = busyId === o.id;
                   return (
                     <tr key={o.id} className="hover:bg-slate-50/60">
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-800">{o.name}</p>
                         <p className="text-xs text-slate-400">{o.slug}</p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge color={segCode === 'SEGUROS' ? 'brand' : 'indigo'}>
+                          {segMeta?.shortLabel || segCode}
+                        </Badge>
                       </td>
                       <td className="px-4 py-3">
                         <Badge color={meta.color}>{meta.label}</Badge>
@@ -312,10 +328,20 @@ export default function PlataformaPage() {
         )}
       </Card>
 
-      <Modal open={showForm} onClose={() => setShowForm(false)} title="Nova corretora" icon={<Building2 size={18} />}>
+      <Modal open={showForm} onClose={() => setShowForm(false)} title="Nova empresa" icon={<Building2 size={18} />}>
         <form onSubmit={save} className="space-y-4">
-          <Field label="Nome da corretora">
-            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ex.: Silva Seguros" autoFocus />
+          <Field label="Nome da empresa (placa no sistema)">
+            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ex.: Silva Seguros ou Caixas Brasil" autoFocus />
+          </Field>
+
+          <Field label="Segmento (definido na criação)">
+            <Select value={form.segment} onChange={(e) => setForm({ ...form, segment: e.target.value })}>
+              {SEGMENT_OPTIONS.map((s) => (
+                <option key={s.code} value={s.code}>
+                  {s.label} — {s.description}
+                </option>
+              ))}
+            </Select>
           </Field>
 
           <div className="grid grid-cols-2 gap-3">

@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { requireOwner } from '@/lib/auth-guard';
 import { seedOrgCatalog } from '@/lib/onboarding';
 import { isPlanCode, isOrgStatus } from '@/lib/plans';
+import { isSegmentCode } from '@/lib/segment';
 import { getSeatLimit } from '@/lib/plans-service';
 import { PLATFORM_ORG_SLUG } from '@/lib/org-access';
 import { audit, getClientIp, getUserAgent } from '@/lib/audit';
@@ -42,13 +43,15 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json().catch(() => ({}));
   const name = String(body.name || '').trim();
+  const segment = String(body.segment || 'SEGUROS').toUpperCase();
   const plan = String(body.plan || 'PROFISSIONAL').toUpperCase();
   const status = String(body.status || 'TRIAL').toUpperCase();
   const adminName = String(body.adminName || '').trim();
   const adminEmail = String(body.adminEmail || '').trim().toLowerCase();
   const adminPassword = String(body.adminPassword || '');
 
-  if (!name) return NextResponse.json({ error: 'Informe o nome da corretora.' }, { status: 400 });
+  if (!name) return NextResponse.json({ error: 'Informe o nome da empresa.' }, { status: 400 });
+  if (!isSegmentCode(segment)) return NextResponse.json({ error: 'Segmento inválido.' }, { status: 400 });
   if (!adminName) return NextResponse.json({ error: 'Informe o nome do administrador.' }, { status: 400 });
   if (!adminEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(adminEmail)) {
     return NextResponse.json({ error: 'E-mail do administrador inválido.' }, { status: 400 });
@@ -68,7 +71,7 @@ export async function POST(req: NextRequest) {
   const trialEndsAt = status === 'TRIAL' ? new Date(Date.now() + 14 * 24 * 60 * 60 * 1000) : null;
 
   const org = await prisma.organization.create({
-    data: { name, slug: makeSlug(name), plan, status, seatLimit, trialEndsAt },
+    data: { name, slug: makeSlug(name), segment, plan, status, seatLimit, trialEndsAt },
   });
 
   const passwordHash = await bcrypt.hash(adminPassword, 12);
@@ -83,8 +86,8 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  // Onboarding em 1 clique: semeia produtos + seguradoras da nova corretora.
-  const catalog = await seedOrgCatalog(org.id);
+  // Onboarding em 1 clique: semeia produtos + seguradoras para SEGUROS (outros segmentos ficam limpos até o catálogo próprio).
+  const catalog = segment === 'SEGUROS' ? await seedOrgCatalog(org.id) : { products: 0, insurers: 0 };
 
   await audit({
     action: 'PLATFORM_CREATE_ORG',

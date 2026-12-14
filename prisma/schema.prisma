@@ -17,6 +17,7 @@ model Organization {
   id          String    @id @default(cuid())
   name        String
   slug        String    @unique // identificador amigável (ex.: pupo-corretora)
+  segment     String    @default("SEGUROS")      // SEGUROS | INDUSTRIA_DISTRIBUIDORA
   plan        String    @default("PROFISSIONAL") // ESSENCIAL | PROFISSIONAL | EMPRESARIAL
   status      String    @default("TRIAL")        // TRIAL | ACTIVE | SUSPENDED
   seatLimit   Int       @default(5)              // limite de usuários do plano

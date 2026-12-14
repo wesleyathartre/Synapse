@@ -4,23 +4,29 @@ import { prisma } from '@/lib/prisma';
 import { getSession, clearSessionCookie } from '@/lib/auth';
 import { audit, getClientIp, getUserAgent } from '@/lib/audit';
 
-// Perfil da conta + status de consentimento (LGPD)
+// Perfil da conta + dados da empresa + status de consentimento (LGPD)
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
 
-  const user = await prisma.user.findUnique({
-    where: { id: session.id },
-    select: {
-      id: true, name: true, email: true, phone: true, role: true,
-      acceptedTermsAt: true, termsVersion: true, marketingConsent: true,
-      lastLoginAt: true, createdAt: true,
-    },
-  });
-  return NextResponse.json({ user });
+  const [user, organization] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: session.id },
+      select: {
+        id: true, name: true, email: true, phone: true, role: true,
+        acceptedTermsAt: true, termsVersion: true, marketingConsent: true,
+        lastLoginAt: true, createdAt: true,
+      },
+    }),
+    prisma.organization.findUnique({
+      where: { id: session.orgId },
+      select: { id: true, name: true, segment: true },
+    }),
+  ]);
+  return NextResponse.json({ user, organization });
 }
 
-// Atualiza dados do perfil e consentimento de marketing (opt-in/opt-out LGPD)
+// Atualiza dados do perfil, nome da empresa (só ADMIN) e consentimento de marketing (opt-in/opt-out LGPD)
 export async function PATCH(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
@@ -44,8 +50,32 @@ export async function PATCH(req: NextRequest) {
     });
   }
 
-  const user = await prisma.user.update({ where: { id: session.id }, data });
-  return NextResponse.json({ ok: true, user: { name: user.name, phone: user.phone, marketingConsent: user.marketingConsent } });
+  let orgName: string | undefined;
+  if (typeof body.orgName === 'string') {
+    if (session.role !== 'ADMIN' && session.role !== 'OWNER') {
+      return NextResponse.json({ error: 'Apenas administradores podem alterar o nome da empresa.' }, { status: 403 });
+    }
+    const cleanedOrg = body.orgName.trim().slice(0, 80);
+    if (cleanedOrg.length < 2) {
+      return NextResponse.json({ error: 'Informe um nome válido para a empresa (mín. 2 caracteres).' }, { status: 400 });
+    }
+    const updatedOrg = await prisma.organization.update({
+      where: { id: session.orgId },
+      data: { name: cleanedOrg },
+      select: { name: true },
+    });
+    orgName = updatedOrg.name;
+  }
+
+  const user = Object.keys(data).length > 0
+    ? await prisma.user.update({ where: { id: session.id }, data })
+    : await prisma.user.findUnique({ where: { id: session.id } });
+
+  return NextResponse.json({
+    ok: true,
+    user: user ? { name: user.name, phone: user.phone, marketingConsent: user.marketingConsent } : null,
+    orgName,
+  });
 }
 
 // LGPD — Direito ao esquecimento: apaga a conta e todos os dados vinculados.
