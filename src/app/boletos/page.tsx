@@ -17,6 +17,8 @@ import {
   ChevronDown,
   X,
   Download,
+  Trash2,
+  AlertCircle,
 } from 'lucide-react';
 import {
   Card,
@@ -144,11 +146,18 @@ export default function BoletosPage() {
   const [form,       setForm]       = useState(emptyForm());
   const [saving,     setSaving]     = useState(false);
   const [copied,     setCopied]     = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Boleto | null>(null);
+  const [deleting,   setDeleting]   = useState(false);
+  const [feedback,   setFeedback]   = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Stats
-  const [stats, setStats] = useState({
-    overdue: 0, today: 0, in3days: 0, week: 0, totalAmount: 0,
-  });
+  const [stats, setStats] = useState<{
+    overdue: number;
+    today: number;
+    in3days: number;
+    week: number;
+    totalAmount: number;
+  } | null>(null);
 
   // ── Load ─────────────────────────────────────────────────────────────────
   const load = useCallback(async () => {
@@ -190,6 +199,29 @@ export default function BoletosPage() {
       body: JSON.stringify({ status: 'PAGO' }),
     });
     load();
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/boletos/${deleteTarget.id}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setFeedback({ type: 'ok', text: `Boleto "${deleteTarget.description}" excluído.` });
+        setDeleteTarget(null);
+        await load();
+      } else {
+        setFeedback({ type: 'err', text: data.error || 'Não foi possível excluir o boleto.' });
+        setDeleteTarget(null);
+      }
+    } catch {
+      setFeedback({ type: 'err', text: 'Erro de conexão ao excluir boleto.' });
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const copyBarcode = (barcode: string, id: string) => {
@@ -258,32 +290,50 @@ export default function BoletosPage() {
         </div>
       </div>
 
+      {feedback && (
+        <div
+          className={`mb-4 rounded-xl px-4 py-3 text-sm flex items-center justify-between gap-3 border ${
+            feedback.type === 'ok'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-red-50 border-red-200 text-red-700'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {feedback.type === 'ok' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+            {feedback.text}
+          </span>
+          <button type="button" onClick={() => setFeedback(null)} className="text-xs opacity-70 hover:opacity-100">
+            Fechar
+          </button>
+        </div>
+      )}
+
       {/* Cards de resumo */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <StatCard
           label="Vencidos"
-          value={stats.overdue}
+          value={loading || !stats ? '—' : stats.overdue}
           hint="Aguardando pagamento"
           icon={<AlertTriangle size={20} />}
           accent="red"
         />
         <StatCard
           label="Vencem hoje"
-          value={stats.today}
+          value={loading || !stats ? '—' : stats.today}
           hint="Urgente"
           icon={<Clock size={20} />}
           accent="red"
         />
         <StatCard
           label="Próximos 3 dias"
-          value={stats.in3days}
+          value={loading || !stats ? '—' : stats.in3days}
           hint="Atenção"
           icon={<CalendarCheck size={20} />}
           accent="amber"
         />
         <StatCard
           label="Total a receber"
-          value={money(stats.totalAmount)}
+          value={loading || !stats ? '—' : money(stats.totalAmount)}
           hint="Boletos em aberto"
           icon={<TrendingUp size={20} />}
           accent="emerald"
@@ -441,6 +491,16 @@ export default function BoletosPage() {
                               {copied === b.id ? <CheckCircle2 size={18} className="text-emerald-600" /> : <Copy size={18} />}
                             </button>
                           )}
+                          {/* Excluir boleto */}
+                          <button
+                            id={`btn-excluir-${b.id}`}
+                            type="button"
+                            onClick={() => { setFeedback(null); setDeleteTarget(b); }}
+                            title="Excluir boleto"
+                            className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                          >
+                            <Trash2 size={16} />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -606,6 +666,30 @@ export default function BoletosPage() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={!!deleteTarget}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        title="Excluir boleto"
+        icon={<Trash2 size={18} className="text-red-600" />}
+        maxWidth="max-w-md"
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Tem certeza que deseja excluir o boleto <strong className="text-slate-800">{deleteTarget.description}</strong> ({money(deleteTarget.amount)})?
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="secondary" disabled={deleting} onClick={() => setDeleteTarget(null)}>
+                Cancelar
+              </Button>
+              <Button type="button" variant="danger" disabled={deleting} onClick={confirmDelete}>
+                {deleting ? <><Loader2 size={15} className="animate-spin" /> Excluindo...</> : 'Excluir boleto'}
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

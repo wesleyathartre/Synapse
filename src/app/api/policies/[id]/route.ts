@@ -33,8 +33,22 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
   const { user, where } = await ownerScope();
   if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
-  const existing = await prisma.policy.findFirst({ where: { id: params.id, ...where }, select: { id: true } });
+  const existing = await prisma.policy.findFirst({
+    where: { id: params.id, ...where },
+    select: { id: true, _count: { select: { claims: true } } },
+  });
   if (!existing) return NextResponse.json({ error: 'Apólice não encontrada' }, { status: 404 });
-  await prisma.policy.delete({ where: { id: params.id } });
+
+  if (existing._count.claims > 0) {
+    return NextResponse.json(
+      { error: `Esta apólice possui ${existing._count.claims} sinistro(s) vinculado(s) e não pode ser excluída.` },
+      { status: 409 },
+    );
+  }
+
+  await prisma.$transaction([
+    prisma.boleto.deleteMany({ where: { policyId: params.id } }),
+    prisma.policy.delete({ where: { id: params.id } }),
+  ]);
   return NextResponse.json({ ok: true });
 }

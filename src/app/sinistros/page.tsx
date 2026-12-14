@@ -144,10 +144,10 @@ export default function SinistrosPage() {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-        <StatCard label="Total" value={summary.total} icon={<ShieldAlert size={18} />} />
-        <StatCard label="Em aberto" value={summary.open} accent="amber" icon={<CalendarClock size={18} />} />
-        <StatCard label="Pagos" value={summary.paid} accent="emerald" />
-        <StatCard label="Valor envolvido" value={money(summary.amount)} accent="violet" />
+        <StatCard label="Total" value={loading ? '—' : summary.total} icon={<ShieldAlert size={18} />} />
+        <StatCard label="Em aberto" value={loading ? '—' : summary.open} accent="amber" icon={<CalendarClock size={18} />} />
+        <StatCard label="Pagos" value={loading ? '—' : summary.paid} accent="emerald" />
+        <StatCard label="Valor envolvido" value={loading ? '—' : money(summary.amount)} accent="violet" />
       </div>
 
       <div className="flex flex-col sm:flex-row gap-3 mb-4">

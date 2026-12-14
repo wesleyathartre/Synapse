@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Plus, GripVertical, Phone, Loader2, Trophy, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Plus, GripVertical, Phone, Loader2, Trophy, CheckCircle2, AlertCircle, Trash2 } from 'lucide-react';
 import { Modal, Field, Input, Select, Button, Badge } from '@/components/ui';
 import { money, moneyShort, formatDate, cx } from '@/lib/format';
 import { STAGES } from '@/lib/constants';
@@ -80,6 +80,8 @@ export default function FunilPage() {
   const [winDeal, setWinDeal] = useState<Deal | null>(null);
   const [winForm, setWinForm] = useState(emptyWinForm());
   const [winSaving, setWinSaving] = useState(false);
+  const [deleteDeal, setDeleteDeal] = useState<Deal | null>(null);
+  const [deletingDeal, setDeletingDeal] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const load = async () => {
@@ -197,6 +199,29 @@ export default function FunilPage() {
     }
   };
 
+  const confirmDeleteDeal = async () => {
+    if (!deleteDeal || deletingDeal) return;
+    setDeletingDeal(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/deals/${deleteDeal.id}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setFeedback({ type: 'ok', text: `Oportunidade "${deleteDeal.clientName}" removida do funil.` });
+        setDeleteDeal(null);
+        await load();
+      } else {
+        setFeedback({ type: 'err', text: data.error || 'Não foi possível excluir a oportunidade.' });
+        setDeleteDeal(null);
+      }
+    } catch {
+      setFeedback({ type: 'err', text: 'Erro de conexão ao excluir oportunidade.' });
+      setDeleteDeal(null);
+    } finally {
+      setDeletingDeal(false);
+    }
+  };
+
   const openDeals = deals.filter((d) => d.status !== 'WON');
   const wonDeals = deals.filter((d) => d.status === 'WON');
   const totalPipeline = openDeals.reduce((a, d) => a + (d.premium || 0), 0);
@@ -207,7 +232,9 @@ export default function FunilPage() {
         <div>
           <h1 className="text-2xl md:text-3xl font-bold text-slate-800">Funil de Vendas</h1>
           <p className="text-slate-500 text-sm mt-1">
-            {openDeals.length} em andamento · {wonDeals.length} ganhas · {money(totalPipeline)} em pipeline
+            {loading
+              ? 'Carregando oportunidades...'
+              : `${openDeals.length} em andamento · ${wonDeals.length} ganhas · ${money(totalPipeline)} em pipeline`}
           </p>
         </div>
         <Button onClick={() => setShowForm(true)}>
@@ -294,7 +321,17 @@ export default function FunilPage() {
                               {prod.emoji} {prod.label}
                             </span>
                             {isWon ? (
-                              <Badge color="emerald">✓ Ganho</Badge>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <Badge color="emerald">✓ Ganho</Badge>
+                                <button
+                                  type="button"
+                                  title="Excluir oportunidade"
+                                  onClick={(e) => { e.stopPropagation(); setFeedback(null); setDeleteDeal(deal); }}
+                                  className="text-slate-300 hover:text-red-600 transition-colors"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
                             ) : (
                               <div className="flex items-center gap-1 shrink-0">
                                 <button
@@ -304,6 +341,14 @@ export default function FunilPage() {
                                   className="text-slate-300 hover:text-emerald-600 transition-colors"
                                 >
                                   <Trophy size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Excluir oportunidade"
+                                  onClick={(e) => { e.stopPropagation(); setFeedback(null); setDeleteDeal(deal); }}
+                                  className="text-slate-300 hover:text-red-600 transition-colors"
+                                >
+                                  <Trash2 size={13} />
                                 </button>
                                 <GripVertical size={14} className="text-slate-300" />
                               </div>
@@ -481,6 +526,35 @@ export default function FunilPage() {
               <Button type="submit" disabled={winSaving}>{winSaving ? 'Fechando...' : 'Fechar venda'}</Button>
             </div>
           </form>
+        )}
+      </Modal>
+
+      <Modal
+        open={!!deleteDeal}
+        onClose={() => !deletingDeal && setDeleteDeal(null)}
+        title="Excluir oportunidade"
+        icon={<Trash2 size={18} className="text-red-600" />}
+        maxWidth="max-w-md"
+      >
+        {deleteDeal && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Tem certeza que deseja excluir a oportunidade de <strong className="text-slate-800">{deleteDeal.clientName}</strong>?
+            </p>
+            {deleteDeal.status === 'WON' && (
+              <div className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                Isso remove o card do funil. Caso já tenha gerado apólice/boletos, você também pode excluí-los nas telas de Apólices e Boletos.
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="secondary" disabled={deletingDeal} onClick={() => setDeleteDeal(null)}>
+                Cancelar
+              </Button>
+              <Button type="button" variant="danger" disabled={deletingDeal} onClick={confirmDeleteDeal}>
+                {deletingDeal ? <><Loader2 size={15} className="animate-spin" /> Excluindo...</> : 'Excluir oportunidade'}
+              </Button>
+            </div>
+          </div>
         )}
       </Modal>
     </div>

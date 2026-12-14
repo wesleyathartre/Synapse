@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Plus, Search, FileText, Loader2, CalendarClock, Paperclip, Upload, Download, Trash2 } from 'lucide-react';
+import { Plus, Search, FileText, Loader2, CalendarClock, Paperclip, Upload, Download, Trash2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { Card, Modal, Field, Input, Select, Button, Badge, Empty } from '@/components/ui';
 import { money, formatDate, daysUntil } from '@/lib/format';
 import { POLICY_STATUS } from '@/lib/constants';
@@ -65,6 +65,9 @@ export default function ApolicesPage() {
   const [attachLoading, setAttachLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [attachError, setAttachError] = useState('');
+  const [deletePolicy, setDeletePolicy] = useState<Policy | null>(null);
+  const [deletingPolicy, setDeletingPolicy] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Mapa seguradora → comissão padrão (para cálculo automático)
   const [insurerCommissionMap, setInsurerCommissionMap] = useState<Record<string, number>>({});
@@ -181,19 +184,62 @@ export default function ApolicesPage() {
     if (res.ok) setAttachments((prev) => prev.filter((a) => a.id !== att.id));
   };
 
+  const confirmDeletePolicy = async () => {
+    if (!deletePolicy || deletingPolicy) return;
+    setDeletingPolicy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/policies/${deletePolicy.id}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setFeedback({ type: 'ok', text: `Apólice "${deletePolicy.number}" e seus boletos vinculados foram excluídos.` });
+        setDeletePolicy(null);
+        await load();
+      } else {
+        setFeedback({ type: 'err', text: data.error || 'Não foi possível excluir a apólice.' });
+        setDeletePolicy(null);
+      }
+    } catch {
+      setFeedback({ type: 'err', text: 'Erro de conexão ao excluir apólice.' });
+      setDeletePolicy(null);
+    } finally {
+      setDeletingPolicy(false);
+    }
+  };
+
   return (
     <div className="p-5 md:p-8 max-w-6xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
         <div>
           <h1 className="text-2xl md:text-3xl font-bold text-slate-800">Apólices</h1>
           <p className="text-slate-500 text-sm mt-1">
-            {activeCount} vigentes de {policies.length} apólices · {money(totalCommission)} em comissão
+            {loading
+              ? 'Carregando apólices...'
+              : `${activeCount} vigentes de ${policies.length} apólices · ${money(totalCommission)} em comissão`}
           </p>
         </div>
         <Button onClick={() => setShowForm(true)}>
           <Plus size={18} /> Nova apólice
         </Button>
       </div>
+
+      {feedback && (
+        <div
+          className={`mb-4 rounded-xl px-4 py-3 text-sm flex items-center justify-between gap-3 border ${
+            feedback.type === 'ok'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-red-50 border-red-200 text-red-700'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {feedback.type === 'ok' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+            {feedback.text}
+          </span>
+          <button type="button" onClick={() => setFeedback(null)} className="text-xs opacity-70 hover:opacity-100">
+            Fechar
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-col sm:flex-row gap-3 mb-4">
         <div className="relative flex-1">
@@ -231,7 +277,7 @@ export default function ApolicesPage() {
                   <th className="px-4 py-3 font-semibold hidden lg:table-cell">Comissão</th>
                   <th className="px-4 py-3 font-semibold">Renovação</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
-                  <th className="px-4 py-3 font-semibold text-right">Anexo</th>
+                  <th className="px-4 py-3 font-semibold text-right">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -259,13 +305,23 @@ export default function ApolicesPage() {
                       </td>
                       <td className="px-4 py-3"><Badge color={st.color}>{st.label}</Badge></td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          title="Anexar/ver PDF da apólice"
-                          onClick={() => openAttachments(p)}
-                          className="p-2 text-slate-400 hover:text-brand-600"
-                        >
-                          <Paperclip size={16} />
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <button
+                            title="Anexar/ver PDF da apólice"
+                            onClick={() => openAttachments(p)}
+                            className="p-2 text-slate-400 hover:text-brand-600"
+                          >
+                            <Paperclip size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            title="Excluir apólice"
+                            onClick={() => { setFeedback(null); setDeletePolicy(p); }}
+                            className="p-2 text-slate-400 hover:text-red-600"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -449,6 +505,33 @@ export default function ApolicesPage() {
             <Button type="button" variant="secondary" onClick={() => setAttachPolicy(null)}>Fechar</Button>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={!!deletePolicy}
+        onClose={() => !deletingPolicy && setDeletePolicy(null)}
+        title="Excluir apólice"
+        icon={<Trash2 size={18} className="text-red-600" />}
+        maxWidth="max-w-md"
+      >
+        {deletePolicy && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Tem certeza que deseja excluir a apólice <strong className="text-slate-800">{deletePolicy.number}</strong> ({deletePolicy.clientName})?
+            </p>
+            <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+              Os boletos vinculados a esta apólice também serão excluídos.
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="secondary" disabled={deletingPolicy} onClick={() => setDeletePolicy(null)}>
+                Cancelar
+              </Button>
+              <Button type="button" variant="danger" disabled={deletingPolicy} onClick={confirmDeletePolicy}>
+                {deletingPolicy ? <><Loader2 size={15} className="animate-spin" /> Excluindo...</> : 'Excluir apólice'}
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

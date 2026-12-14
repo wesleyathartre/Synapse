@@ -71,6 +71,11 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
   const existing = await prisma.deal.findFirst({ where: { id: params.id, ...where }, select: { id: true } });
   if (!existing) return NextResponse.json({ error: 'Oportunidade não encontrada' }, { status: 404 });
-  await prisma.deal.delete({ where: { id: params.id } });
+  await prisma.$transaction([
+    prisma.activity.updateMany({ where: { dealId: params.id }, data: { dealId: null } }),
+    prisma.boleto.updateMany({ where: { dealId: params.id }, data: { dealId: null } }),
+    prisma.policy.updateMany({ where: { dealId: params.id }, data: { dealId: null } }),
+    prisma.deal.delete({ where: { id: params.id } }),
+  ]);
   return NextResponse.json({ ok: true });
 }
