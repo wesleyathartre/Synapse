@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ownerScope } from '@/lib/scope';
+import { ACTIVE_POLICY_STATUSES } from '@/lib/domain-rules';
 
 export async function GET() {
   const { user, where } = await ownerScope();
@@ -39,8 +40,8 @@ export async function GET() {
     prisma.lead.count({
       where: { ...where, status: { in: ['NOVO', 'EM_CONTATO', 'QUALIFICADO'] } },
     }),
-    // Apólices ativas
-    prisma.policy.count({ where: { ...where, status: { in: ['ATIVA', 'A_VENCER'] } } }),
+    // Apólices ativas (critério único: ATIVA | A_VENCER | RENOVADA)
+    prisma.policy.count({ where: { ...where, status: { in: [...ACTIVE_POLICY_STATUSES] } } }),
     // Renovações nos próximos 30 dias
     prisma.policy.findMany({
       where: { ...where, endDate: { gte: now, lte: in30 }, status: { not: 'CANCELADA' } },

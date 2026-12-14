@@ -2,16 +2,27 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { toPercent } from '@/lib/validation';
+import { seedOrgCatalog } from '@/lib/onboarding';
 
 // GET — lista o catálogo de seguradoras (qualquer usuário autenticado)
 export async function GET() {
   const user = await getSession();
   if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
 
-  const data = await prisma.insurer.findMany({
+  let data = await prisma.insurer.findMany({
     where: { orgId: user.orgId },
     orderBy: [{ sort: 'asc' }, { name: 'asc' }],
   });
+
+  // Garante o catálogo padrão mesmo para corretoras antigas ou criadas fora do painel OWNER
+  if (data.length === 0) {
+    await seedOrgCatalog(user.orgId);
+    data = await prisma.insurer.findMany({
+      where: { orgId: user.orgId },
+      orderBy: [{ sort: 'asc' }, { name: 'asc' }],
+    });
+  }
+
   return NextResponse.json({ data });
 }
 

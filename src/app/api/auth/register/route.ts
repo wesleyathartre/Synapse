@@ -6,6 +6,7 @@ import { registerSchema, firstError } from '@/lib/validation';
 import { rateLimit } from '@/lib/rate-limit';
 import { audit, getClientIp, getUserAgent } from '@/lib/audit';
 import { TERMS_VERSION } from '@/lib/legal';
+import { seedOrgCatalog } from '@/lib/onboarding';
 
 export async function POST(req: NextRequest) {
   const ip = getClientIp(req);
@@ -78,6 +79,7 @@ export async function POST(req: NextRequest) {
     },
   });
 
+  await seedOrgCatalog(org.id);
   await audit({ action: 'REGISTER', userId: user.id, email, ip, userAgent });
 
   const session = { id: user.id, orgId: user.orgId, name: user.name, email: user.email, role: user.role, permissions: [] };

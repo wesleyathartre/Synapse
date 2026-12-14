@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ownerScope } from '@/lib/scope';
+import { ACTIVE_POLICY_STATUSES, todayBounds, isBoletoOverdue } from '@/lib/domain-rules';
 
 export async function GET() {
   const { user, where } = await ownerScope();
@@ -8,11 +9,12 @@ export async function GET() {
 
   const now = new Date();
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const { startOfToday } = todayBounds(now);
 
-  // Carteira ativa (apólices vigentes) — base para prêmios e comissões
-  const activeStatus = { in: ['ATIVA', 'A_VENCER', 'RENOVADA'] };
+  // Carteira ativa (apólices vigentes) — critério único compartilhado com Dashboard e Assistente
+  const activeStatus = { in: [...ACTIVE_POLICY_STATUSES] };
 
-  const [carteira, mesAtual, policies, boletosByStatus] = await Promise.all([
+  const [carteira, mesAtual, policies, allBoletos] = await Promise.all([
     // Totais da carteira ativa
     prisma.policy.aggregate({
       where: { ...where, status: activeStatus },
@@ -29,12 +31,10 @@ export async function GET() {
       where: { ...where, status: activeStatus },
       select: { insurer: true, premium: true, commission: true, createdAt: true },
     }),
-    // Boletos por situação (recebido / a receber / vencido)
-    prisma.boleto.groupBy({
-      by: ['status'],
-      where: { ...where },
-      _count: true,
-      _sum: { amount: true },
+    // Boletos para calcular recebido / a receber / vencido pelo mesmo critério da tela Boletos
+    prisma.boleto.findMany({
+      where: { ...where, status: { in: ['PAGO', 'PENDENTE', 'VENCIDO'] } },
+      select: { status: true, dueDate: true, amount: true },
     }),
   ]);
 
@@ -70,11 +70,24 @@ export async function GET() {
     }
   }
 
-  // Boletos
-  const bStat = (s: string) => boletosByStatus.find((b) => b.status === s);
-  const recebido = bStat('PAGO');
-  const pendente = bStat('PENDENTE');
-  const vencido = bStat('VENCIDO');
+  // Boletos (regra única: PENDENTE com vencimento < hoje conta como vencido igual à tela Boletos)
+  let recebido = 0, recebidoCount = 0;
+  let aReceber = 0, aReceberCount = 0;
+  let vencido = 0, vencidoCount = 0;
+
+  for (const b of allBoletos) {
+    const amt = b.amount || 0;
+    if (b.status === 'PAGO') {
+      recebido += amt;
+      recebidoCount += 1;
+    } else if (isBoletoOverdue(b, startOfToday)) {
+      vencido += amt;
+      vencidoCount += 1;
+    } else {
+      aReceber += amt;
+      aReceberCount += 1;
+    }
+  }
 
   return NextResponse.json({
     totals: {
@@ -85,12 +98,12 @@ export async function GET() {
       premiumMonth: Math.round(mesAtual._sum.premium || 0),
     },
     boletos: {
-      recebido: Math.round(recebido?._sum.amount || 0),
-      recebidoCount: recebido?._count || 0,
-      aReceber: Math.round(pendente?._sum.amount || 0),
-      aReceberCount: pendente?._count || 0,
-      vencido: Math.round(vencido?._sum.amount || 0),
-      vencidoCount: vencido?._count || 0,
+      recebido: Math.round(recebido),
+      recebidoCount,
+      aReceber: Math.round(aReceber),
+      aReceberCount,
+      vencido: Math.round(vencido),
+      vencidoCount,
     },
     byInsurer,
     byMonth: months.map((m) => ({ mes: m.mes, comissao: Math.round(m.comissao), premio: Math.round(m.premio) })),

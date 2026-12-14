@@ -18,7 +18,9 @@ export function moneyShort(v: number | null | undefined): string {
 export function formatDate(v: string | Date | null | undefined): string {
   if (!v) return '—';
   try {
-    return new Date(v).toLocaleDateString('pt-BR');
+    const d = new Date(v);
+    // Datas gravadas como YYYY-MM-DD (00:00Z ou 12:00Z) devem preservar o dia civil em UTC
+    return d.toLocaleDateString('pt-BR', { timeZone: 'UTC' });
   } catch {
     return '—';
   }
@@ -39,12 +41,13 @@ export function formatDateTime(v: string | Date | null | undefined): string {
   }
 }
 
-// Dias entre hoje e uma data (negativo = passado)
+// Dias inteiros entre hoje e a data alvo (comparação por dia civil, negativo = vencido)
 export function daysUntil(v: string | Date): number {
   const target = new Date(v);
   const now = new Date();
-  const diff = target.getTime() - now.getTime();
-  return Math.ceil(diff / (1000 * 60 * 60 * 24));
+  const targetUtcDay = Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), target.getUTCDate());
+  const todayUtcDay = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((targetUtcDay - todayUtcDay) / (1000 * 60 * 60 * 24));
 }
 
 export function initials(name: string): string {

@@ -28,6 +28,15 @@ export const changePasswordSchema = z.object({
   newPassword: password,
 });
 
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email('E-mail inválido'),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().min(10, 'Link inválido ou expirado'),
+  newPassword: password,
+});
+
 // Criação de usuário pelo painel do administrador
 export const adminCreateUserSchema = z.object({
   name: z.string().trim().min(2, 'Informe o nome').max(120),

@@ -41,8 +41,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { org, impersonating } = useAuth();
 
-  // Páginas em tela cheia (sem sidebar/nav): login e a política pública
-  const isStandalone = pathname === '/login' || pathname === '/privacidade' || pathname === '/bloqueado';
+  // Páginas em tela cheia (sem sidebar/nav): login, redefinição e política pública
+  const isStandalone =
+    pathname === '/login' ||
+    pathname === '/redefinir-senha' ||
+    pathname === '/privacidade' ||
+    pathname === '/bloqueado';
 
   // Corretora bloqueada (trial vencido/suspensa) → tela de regularização.
   useEffect(() => {

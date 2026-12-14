@@ -2,18 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ownerScope } from '@/lib/scope';
 import { toMoney } from '@/lib/validation';
+import { parseDueDate, todayBounds, isBoletoOverdue } from '@/lib/domain-rules';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
-
-/** Datas de início e fim de uma semana a partir de hoje */
-function weekRange() {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 7);
-  end.setHours(23, 59, 59, 999);
-  return { start, end };
-}
 
 /** Retorna datas de parcelas baseado na periodicidade */
 function buildInstallmentDates(
@@ -36,7 +27,7 @@ function buildInstallmentDates(
   }
   for (let i = 0; i < installments; i++) {
     const d = new Date(startDate);
-    d.setMonth(d.getMonth() + i * interval);
+    d.setUTCMonth(d.getUTCMonth() + i * interval);
     dates.push(d);
   }
   return dates;
@@ -48,10 +39,11 @@ export async function GET(req: NextRequest) {
   if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
 
   const params = req.nextUrl.searchParams;
-  const range  = params.get('range');   // 'week' | 'today' | 'overdue' | 'all'
+  const range  = params.get('range');   // 'week' | 'today' | 'overdue' | 'all' | ''
   const status = params.get('status');  // PENDENTE | PAGO | VENCIDO | CANCELADO
   const search = params.get('search') || '';
 
+  const { startOfToday, endOfToday, endIn3Days, endIn7Days } = todayBounds();
   const w: any = { ...where };
 
   if (status) {
@@ -59,49 +51,81 @@ export async function GET(req: NextRequest) {
   }
 
   if (range === 'week') {
-    const { start, end } = weekRange();
-    w.dueDate = { gte: start, lte: end };
+    w.dueDate = { gte: startOfToday, lte: endIn7Days };
     if (!status) w.status = { in: ['PENDENTE', 'VENCIDO'] };
   } else if (range === 'today') {
-    const start = new Date(); start.setHours(0, 0, 0, 0);
-    const end   = new Date(); end.setHours(23, 59, 59, 999);
-    w.dueDate = { gte: start, lte: end };
+    w.dueDate = { gte: startOfToday, lte: endOfToday };
     if (!status) w.status = { in: ['PENDENTE', 'VENCIDO'] };
   } else if (range === 'overdue') {
-    w.dueDate = { lt: new Date() };
-    if (!status) w.status = 'PENDENTE';
+    if (!status) {
+      w.OR = [
+        { status: 'VENCIDO' },
+        { status: 'PENDENTE', dueDate: { lt: startOfToday } },
+      ];
+    } else {
+      w.dueDate = { lt: startOfToday };
+    }
   }
 
   if (search) {
-    w.OR = [
+    const searchOr = [
       { clientName: { contains: search, mode: 'insensitive' } },
       { description: { contains: search, mode: 'insensitive' } },
     ];
+    if (w.OR) {
+      w.AND = [{ OR: w.OR }, { OR: searchOr }];
+      delete w.OR;
+    } else {
+      w.OR = searchOr;
+    }
   }
 
-  const data = await prisma.boleto.findMany({
-    where: w,
-    orderBy: { dueDate: 'asc' },
-    include: {
-      client: { select: { id: true, name: true, email: true, phone: true } },
-      policy: { select: { id: true, number: true, product: true } },
+  const [data, openBoletos] = await Promise.all([
+    prisma.boleto.findMany({
+      where: w,
+      orderBy: { dueDate: 'asc' },
+      include: {
+        client: { select: { id: true, name: true, email: true, phone: true } },
+        policy: { select: { id: true, number: true, product: true } },
+      },
+    }),
+    // Resumo global da carteira (independente do filtro da tabela, igual ao Financeiro)
+    prisma.boleto.findMany({
+      where: { ...where, status: { in: ['PENDENTE', 'VENCIDO'] } },
+      select: { status: true, dueDate: true, amount: true },
+    }),
+  ]);
+
+  let overdue = 0;
+  let today = 0;
+  let in3days = 0;
+  let week = 0;
+  let totalAmount = 0;
+
+  for (const b of openBoletos) {
+    const due = new Date(b.dueDate);
+    totalAmount += b.amount || 0;
+    if (isBoletoOverdue(b, startOfToday)) {
+      overdue += 1;
+    } else if (due >= startOfToday && due <= endOfToday) {
+      today += 1;
+    } else if (due > endOfToday && due <= endIn3Days) {
+      in3days += 1;
+    } else if (due > endIn3Days && due <= endIn7Days) {
+      week += 1;
+    }
+  }
+
+  return NextResponse.json({
+    data,
+    stats: {
+      overdue,
+      today,
+      in3days,
+      week,
+      totalAmount: Math.round(totalAmount * 100) / 100,
     },
   });
-
-  // resumo para o dashboard
-  const now = new Date();
-  const todayEnd   = new Date(now); todayEnd.setHours(23, 59, 59, 999);
-  const in3daysEnd = new Date(now); in3daysEnd.setDate(in3daysEnd.getDate() + 3); in3daysEnd.setHours(23, 59, 59, 999);
-  const weekEnd    = new Date(now); weekEnd.setDate(weekEnd.getDate() + 7); weekEnd.setHours(23, 59, 59, 999);
-
-  const summary = await prisma.boleto.groupBy({
-    by: ['status'],
-    where: { ...where, status: { in: ['PENDENTE', 'VENCIDO'] } },
-    _count: true,
-    _sum: { amount: true },
-  });
-
-  return NextResponse.json({ data, summary });
 }
 
 // ── POST /api/boletos ─────────────────────────────────────────────────────────
@@ -133,7 +157,7 @@ export async function POST(req: NextRequest) {
     if (!policy) return NextResponse.json({ error: 'Apólice não encontrada' }, { status: 404 });
 
     const dates = buildInstallmentDates(
-      new Date(body.dueDate),
+      parseDueDate(body.dueDate),
       policy.paymentType,
       policy.installments,
     );
@@ -175,7 +199,7 @@ export async function POST(req: NextRequest) {
       ownerId: user.id,
       description: body.description,
       amount,
-      dueDate: new Date(body.dueDate),
+      dueDate: parseDueDate(body.dueDate),
       status: 'PENDENTE',
       barcode: body.barcode || null,
       notes: body.notes || null,

@@ -6,9 +6,9 @@ import Link from 'next/link';
 import {
   ArrowLeft, Phone, Mail, MapPin, User, Target, FileText,
   Receipt, Loader2, CalendarClock, CheckSquare, Clock, CheckCircle2,
-  ShieldAlert, Paperclip,
+  ShieldAlert, Paperclip, Pencil, Trash2, AlertCircle,
 } from 'lucide-react';
-import { Card, Badge, Empty } from '@/components/ui';
+import { Card, Badge, Empty, Modal, Field, Input, Textarea, Button } from '@/components/ui';
 import { money, formatDate } from '@/lib/format';
 import { STAGE_MAP, POLICY_STATUS, ACTIVITY_TYPES, CLAIM_STATUS, CLAIM_TYPES } from '@/lib/constants';
 import { useProducts } from '@/contexts/ProductsContext';
@@ -26,6 +26,7 @@ interface ClientDetail {
   email: string | null;
   phone: string;
   cpfCnpj: string | null;
+  birthDate: string | null;
   city: string | null;
   state: string | null;
   address: string | null;
@@ -43,15 +44,98 @@ export default function ClienteDetailPage() {
   const { map: PRODUCTS } = useProducts();
   const [client, setClient] = useState<ClientDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showEdit, setShowEdit] = useState(false);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    cpfCnpj: '',
+    phone: '',
+    email: '',
+    birthDate: '',
+    address: '',
+    city: '',
+    state: '',
+    notes: '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState('');
+  const [showDelete, setShowDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [toast, setToast] = useState('');
+
+  const loadClient = async (id: string) => {
+    const r = await fetch(`/api/clients/${id}`);
+    const d = r.ok ? await r.json() : null;
+    setClient(d);
+  };
 
   useEffect(() => {
     const id = params?.id as string;
     if (!id) return;
-    fetch(`/api/clients/${id}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setClient(d))
-      .finally(() => setLoading(false));
+    loadClient(id).finally(() => setLoading(false));
   }, [params]);
+
+  const openEdit = () => {
+    if (!client) return;
+    setEditForm({
+      name: client.name || '',
+      cpfCnpj: client.cpfCnpj || '',
+      phone: client.phone || '',
+      email: client.email || '',
+      birthDate: client.birthDate ? String(client.birthDate).slice(0, 10) : '',
+      address: client.address || '',
+      city: client.city || '',
+      state: client.state || '',
+      notes: client.notes || '',
+    });
+    setEditError('');
+    setShowEdit(true);
+  };
+
+  const handleEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!client || saving) return;
+    setSaving(true);
+    setEditError('');
+    try {
+      const res = await fetch(`/api/clients/${client.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editForm),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setEditError(data.error || 'Não foi possível salvar as alterações.');
+        return;
+      }
+      setShowEdit(false);
+      setToast('Cadastro do cliente atualizado com sucesso!');
+      await loadClient(client.id);
+    } catch {
+      setEditError('Erro de conexão ao atualizar cliente.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!client || deleting) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      const res = await fetch(`/api/clients/${client.id}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setDeleteError(data.error || 'Não foi possível excluir o cliente.');
+        return;
+      }
+      router.push('/clientes');
+    } catch {
+      setDeleteError('Erro de conexão ao excluir cliente.');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   if (loading) {
     return <div className="p-8 flex justify-center text-slate-400"><Loader2 className="animate-spin" /></div>;
@@ -71,9 +155,36 @@ export default function ClienteDetailPage() {
 
   return (
     <div className="p-5 md:p-8 max-w-5xl mx-auto pb-24 md:pb-8">
-      <button onClick={() => router.push('/clientes')} className="flex items-center gap-1 text-sm text-slate-500 hover:text-brand-600 mb-4">
-        <ArrowLeft size={16} /> Voltar para clientes
-      </button>
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <button onClick={() => router.push('/clientes')} className="flex items-center gap-1 text-sm text-slate-500 hover:text-brand-600">
+          <ArrowLeft size={16} /> Voltar para clientes
+        </button>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={openEdit}>
+            <Pencil size={15} /> Editar
+          </Button>
+          <Button
+            variant="danger"
+            onClick={() => {
+              setDeleteError('');
+              setShowDelete(true);
+            }}
+          >
+            <Trash2 size={15} /> Excluir
+          </Button>
+        </div>
+      </div>
+
+      {toast && (
+        <div className="mb-4 rounded-xl px-4 py-3 text-sm bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 size={16} /> {toast}
+          </span>
+          <button type="button" onClick={() => setToast('')} className="text-xs opacity-70 hover:opacity-100">
+            Fechar
+          </button>
+        </div>
+      )}
 
       {/* Cabeçalho do cliente */}
       <Card className="p-5 mb-6">
@@ -261,6 +372,73 @@ export default function ClienteDetailPage() {
           </Card>
         )}
       </section>
+
+      <Modal open={showEdit} onClose={() => !saving && setShowEdit(false)} title="Editar cliente" icon={<Pencil size={18} className="text-brand-600" />}>
+        <form onSubmit={handleEdit} className="space-y-4">
+          {editError && (
+            <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2 flex items-center gap-2">
+              <AlertCircle size={16} /> {editError}
+            </div>
+          )}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Field label="Nome / Razão social *">
+              <Input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} required />
+            </Field>
+            <Field label="CPF / CNPJ">
+              <Input value={editForm.cpfCnpj} onChange={(e) => setEditForm({ ...editForm, cpfCnpj: e.target.value })} />
+            </Field>
+            <Field label="Telefone *">
+              <Input value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} required />
+            </Field>
+            <Field label="E-mail">
+              <Input type="email" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} />
+            </Field>
+            <Field label="Data de nascimento">
+              <Input type="date" value={editForm.birthDate} onChange={(e) => setEditForm({ ...editForm, birthDate: e.target.value })} />
+            </Field>
+            <Field label="Endereço">
+              <Input value={editForm.address} onChange={(e) => setEditForm({ ...editForm, address: e.target.value })} />
+            </Field>
+            <Field label="Cidade">
+              <Input value={editForm.city} onChange={(e) => setEditForm({ ...editForm, city: e.target.value })} />
+            </Field>
+            <Field label="UF">
+              <Input value={editForm.state} maxLength={2} onChange={(e) => setEditForm({ ...editForm, state: e.target.value })} placeholder="SP" />
+            </Field>
+          </div>
+          <Field label="Observações">
+            <Textarea rows={3} value={editForm.notes} onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} />
+          </Field>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" disabled={saving} onClick={() => setShowEdit(false)}>Cancelar</Button>
+            <Button type="submit" disabled={saving}>{saving ? 'Salvando...' : 'Salvar alterações'}</Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={showDelete} onClose={() => !deleting && setShowDelete(false)} title="Excluir cliente" icon={<Trash2 size={18} className="text-red-600" />} maxWidth="max-w-md">
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600 leading-relaxed">
+            Tem certeza que deseja excluir <strong className="text-slate-800">{client.name}</strong>?
+          </p>
+          {(client.policies.length > 0 || client.boletos.length > 0 || (client.claims?.length ?? 0) > 0) && (
+            <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+              Este cliente possui apólices, boletos ou sinistros vinculados. Por segurança fiscal e de histórico, clientes com contratos/títulos não podem ser removidos.
+            </div>
+          )}
+          {deleteError && (
+            <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+              {deleteError}
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="secondary" disabled={deleting} onClick={() => setShowDelete(false)}>Cancelar</Button>
+            <Button type="button" variant="danger" disabled={deleting} onClick={handleDelete}>
+              {deleting ? <><Loader2 size={15} className="animate-spin" /> Excluindo...</> : 'Confirmar exclusão'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

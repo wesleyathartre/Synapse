@@ -1,16 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { seedOrgCatalog } from '@/lib/onboarding';
 
 // GET — lista o catálogo (todos os usuários autenticados usam para os formulários)
 export async function GET() {
   const user = await getSession();
   if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
 
-  const data = await prisma.product.findMany({
+  let data = await prisma.product.findMany({
     where: { orgId: user.orgId },
     orderBy: [{ sort: 'asc' }, { label: 'asc' }],
   });
+
+  if (data.length === 0) {
+    await seedOrgCatalog(user.orgId);
+    data = await prisma.product.findMany({
+      where: { orgId: user.orgId },
+      orderBy: [{ sort: 'asc' }, { label: 'asc' }],
+    });
+  }
+
   return NextResponse.json({ data });
 }
 

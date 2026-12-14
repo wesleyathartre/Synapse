@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Plus, Search, UserPlus, ArrowRightCircle, Phone, Mail, Loader2 } from 'lucide-react';
+import Link from 'next/link';
+import { Plus, Search, UserPlus, ArrowRightCircle, Phone, Mail, Loader2, CheckCircle2, AlertCircle, Pencil, Trash2 } from 'lucide-react';
 import { Card, Modal, Field, Input, Select, Textarea, Button, Badge, Empty } from '@/components/ui';
 import { formatDate } from '@/lib/format';
 import { LEAD_STATUS, LEAD_SOURCES, LEAD_TEMP } from '@/lib/constants';
@@ -16,6 +17,7 @@ interface Lead {
   interest: string;
   status: string;
   temp: string;
+  notes?: string | null;
   createdAt: string;
 }
 
@@ -37,8 +39,15 @@ export default function LeadsPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [showForm, setShowForm] = useState(false);
+  const [editingLead, setEditingLead] = useState<Lead | null>(null);
   const [form, setForm] = useState(emptyForm());
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [convertTarget, setConvertTarget] = useState<Lead | null>(null);
+  const [converting, setConverting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Lead | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string; clientId?: string } | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -55,36 +64,106 @@ export default function LeadsPage() {
     load();
   }, [statusFilter]);
 
+  const openCreate = () => {
+    setEditingLead(null);
+    setForm(emptyForm());
+    setFormError('');
+    setShowForm(true);
+  };
+
+  const openEdit = (lead: Lead) => {
+    setEditingLead(lead);
+    setForm({
+      name: lead.name,
+      email: lead.email || '',
+      phone: lead.phone,
+      source: lead.source,
+      interest: lead.interest,
+      temp: lead.temp,
+      status: lead.status,
+      notes: lead.notes || '',
+    });
+    setFormError('');
+    setShowForm(true);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setFormError('');
     try {
-      const res = await fetch('/api/leads', {
-        method: 'POST',
+      const url = editingLead ? `/api/leads/${editingLead.id}` : '/api/leads';
+      const method = editingLead ? 'PUT' : 'POST';
+      const res = await fetch(url, {
+        method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form),
       });
       if (res.ok) {
         setShowForm(false);
+        setEditingLead(null);
         setForm(emptyForm());
+        setFeedback({
+          type: 'ok',
+          text: editingLead ? 'Lead atualizado com sucesso!' : 'Lead cadastrado com sucesso!',
+        });
         load();
       } else {
         const err = await res.json().catch(() => ({}));
-        alert(err.error || 'Erro ao salvar');
+        setFormError(err.error || 'Erro ao salvar lead.');
       }
+    } catch {
+      setFormError('Erro de conexão ao salvar.');
     } finally {
       setSaving(false);
     }
   };
 
-  const convert = async (lead: Lead) => {
-    if (!confirm(`Converter "${lead.name}" em cliente e criar oportunidade no funil?`)) return;
-    const res = await fetch(`/api/leads/${lead.id}`, { method: 'POST' });
-    if (res.ok) {
-      alert('Lead convertido! Uma oportunidade foi criada no funil.');
-      load();
-    } else {
-      alert('Erro ao converter lead');
+  const confirmDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/leads/${deleteTarget.id}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setFeedback({ type: 'ok', text: `Lead "${deleteTarget.name}" excluído.` });
+        setDeleteTarget(null);
+        await load();
+      } else {
+        setFeedback({ type: 'err', text: data.error || 'Não foi possível excluir o lead.' });
+        setDeleteTarget(null);
+      }
+    } catch {
+      setFeedback({ type: 'err', text: 'Erro de conexão ao excluir lead.' });
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const confirmConvert = async () => {
+    if (!convertTarget || converting) return;
+    setConverting(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/leads/${convertTarget.id}`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const msg = data.reusedClient
+          ? `Lead "${convertTarget.name}" vinculado ao cliente existente e oportunidade criada no funil!`
+          : `Lead "${convertTarget.name}" convertido em cliente e oportunidade criada no funil!`;
+        setFeedback({ type: 'ok', text: msg, clientId: data.client?.id });
+        setConvertTarget(null);
+        await load();
+      } else {
+        setFeedback({ type: 'err', text: data.error || 'Erro ao converter lead.' });
+        setConvertTarget(null);
+        if (res.status === 409) await load();
+      }
+    } catch {
+      setFeedback({ type: 'err', text: 'Erro de conexão ao converter lead.' });
+    } finally {
+      setConverting(false);
     }
   };
 
@@ -95,10 +174,40 @@ export default function LeadsPage() {
           <h1 className="text-2xl md:text-3xl font-bold text-slate-800">Leads</h1>
           <p className="text-slate-500 text-sm mt-1">Contatos no topo do funil aguardando qualificação.</p>
         </div>
-        <Button onClick={() => setShowForm(true)}>
+        <Button onClick={openCreate}>
           <Plus size={18} /> Novo lead
         </Button>
       </div>
+
+      {feedback && (
+        <div
+          className={`mb-4 rounded-xl px-4 py-3 text-sm flex items-center justify-between gap-3 border ${
+            feedback.type === 'ok'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-red-50 border-red-200 text-red-700'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {feedback.type === 'ok' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+            {feedback.text}
+          </span>
+          <div className="flex items-center gap-3 shrink-0">
+            {feedback.clientId && (
+              <Link href={`/clientes/${feedback.clientId}`} className="font-semibold underline hover:no-underline">
+                Ver cliente
+              </Link>
+            )}
+            {feedback.type === 'ok' && (
+              <Link href="/funil" className="font-semibold underline hover:no-underline">
+                Abrir funil
+              </Link>
+            )}
+            <button type="button" onClick={() => setFeedback(null)} className="text-xs opacity-70 hover:opacity-100">
+              Fechar
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Filtros */}
       <div className="flex flex-col sm:flex-row gap-3 mb-4">
@@ -144,14 +253,17 @@ export default function LeadsPage() {
                   const st = LEAD_STATUS[lead.status] || LEAD_STATUS.NOVO;
                   const tp = LEAD_TEMP[lead.temp] || LEAD_TEMP.MORNO;
                   const prod = PRODUCTS[lead.interest];
+                  const displayPhone = lead.phone.startsWith('site:')
+                    ? 'Chat do site (aguardando telefone)'
+                    : lead.phone;
                   return (
                     <tr key={lead.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-800">{lead.name}</p>
-                        <p className="text-xs text-slate-400 md:hidden">{lead.phone}</p>
+                        <p className="text-xs text-slate-400 md:hidden">{displayPhone}</p>
                       </td>
                       <td className="px-4 py-3 hidden md:table-cell text-slate-600">
-                        <span className="flex items-center gap-1"><Phone size={12} className="text-slate-400" />{lead.phone}</span>
+                        <span className="flex items-center gap-1"><Phone size={12} className="text-slate-400" />{displayPhone}</span>
                         {lead.email && <span className="flex items-center gap-1 text-xs text-slate-400 mt-0.5"><Mail size={11} />{lead.email}</span>}
                       </td>
                       <td className="px-4 py-3 text-slate-600">{prod?.emoji} {prod?.label || lead.interest}</td>
@@ -159,17 +271,36 @@ export default function LeadsPage() {
                       <td className="px-4 py-3"><Badge color={tp.color}>{tp.label}</Badge></td>
                       <td className="px-4 py-3"><Badge color={st.color}>{st.label}</Badge></td>
                       <td className="px-4 py-3 text-right">
-                        {lead.status !== 'CONVERTIDO' ? (
+                        <div className="inline-flex items-center justify-end gap-2">
+                          {lead.status !== 'CONVERTIDO' ? (
+                            <button
+                              type="button"
+                              onClick={() => { setFeedback(null); setConvertTarget(lead); }}
+                              title="Converter em cliente + oportunidade"
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700"
+                            >
+                              <ArrowRightCircle size={16} /> Converter
+                            </button>
+                          ) : (
+                            <span className="text-xs text-emerald-600 font-semibold">✓ Convertido</span>
+                          )}
                           <button
-                            onClick={() => convert(lead)}
-                            title="Converter em cliente + oportunidade"
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700"
+                            type="button"
+                            onClick={() => openEdit(lead)}
+                            title="Editar lead"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-brand-600 hover:bg-brand-50 transition-colors"
                           >
-                            <ArrowRightCircle size={16} /> Converter
+                            <Pencil size={15} />
                           </button>
-                        ) : (
-                          <span className="text-xs text-emerald-600 font-semibold">✓ Convertido</span>
-                        )}
+                          <button
+                            type="button"
+                            onClick={() => { setFeedback(null); setDeleteTarget(lead); }}
+                            title="Excluir lead"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -180,8 +311,18 @@ export default function LeadsPage() {
         )}
       </Card>
 
-      <Modal open={showForm} onClose={() => setShowForm(false)} title="Novo lead" icon={<UserPlus size={18} className="text-brand-600" />}>
+      <Modal
+        open={showForm}
+        onClose={() => !saving && setShowForm(false)}
+        title={editingLead ? 'Editar lead' : 'Novo lead'}
+        icon={<UserPlus size={18} className="text-brand-600" />}
+      >
         <form onSubmit={handleSubmit} className="space-y-4">
+          {formError && (
+            <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+              {formError}
+            </div>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Field label="Nome *">
               <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
@@ -211,15 +352,75 @@ export default function LeadsPage() {
                 {Object.entries(LEAD_TEMP).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
               </Select>
             </Field>
+            {editingLead && (
+              <Field label="Status">
+                <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                  {Object.entries(LEAD_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                </Select>
+              </Field>
+            )}
           </div>
           <Field label="Observações">
             <Textarea rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           </Field>
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setShowForm(false)}>Cancelar</Button>
-            <Button type="submit" disabled={saving}>{saving ? 'Salvando...' : 'Salvar lead'}</Button>
+            <Button type="button" variant="secondary" disabled={saving} onClick={() => setShowForm(false)}>Cancelar</Button>
+            <Button type="submit" disabled={saving}>{saving ? 'Salvando...' : editingLead ? 'Salvar alterações' : 'Salvar lead'}</Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={!!convertTarget}
+        onClose={() => !converting && setConvertTarget(null)}
+        title="Converter lead em cliente"
+        icon={<ArrowRightCircle size={18} className="text-brand-600" />}
+        maxWidth="max-w-md"
+      >
+        {convertTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Deseja converter <strong className="text-slate-800">{convertTarget.name}</strong> ({convertTarget.phone})?
+            </p>
+            <ul className="text-xs text-slate-500 space-y-1 bg-slate-50 border border-slate-200 rounded-lg p-3">
+              <li>• Cria o cadastro de cliente (ou vincula se já existir na carteira).</li>
+              <li>• Abre uma oportunidade na etapa <strong>Novo</strong> do funil de vendas.</li>
+              <li>• Marca este lead como <strong>Convertido</strong> para evitar duplicidade.</li>
+            </ul>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="secondary" disabled={converting} onClick={() => setConvertTarget(null)}>
+                Cancelar
+              </Button>
+              <Button type="button" disabled={converting} onClick={confirmConvert}>
+                {converting ? <><Loader2 size={15} className="animate-spin" /> Convertendo...</> : 'Confirmar conversão'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={!!deleteTarget}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        title="Excluir lead"
+        icon={<Trash2 size={18} className="text-red-600" />}
+        maxWidth="max-w-md"
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Tem certeza que deseja excluir o lead <strong className="text-slate-800">{deleteTarget.name}</strong> ({deleteTarget.phone})? Essa ação não pode ser desfeita.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="secondary" disabled={deleting} onClick={() => setDeleteTarget(null)}>
+                Cancelar
+              </Button>
+              <Button type="button" variant="danger" disabled={deleting} onClick={confirmDelete}>
+                {deleting ? <><Loader2 size={15} className="animate-spin" /> Excluindo...</> : 'Excluir lead'}
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

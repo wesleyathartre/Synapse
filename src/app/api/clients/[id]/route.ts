@@ -35,21 +35,27 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
   const body = await req.json().catch(() => ({}));
 
-  const existing = await prisma.client.findFirst({ where: { id: params.id, ...where }, select: { id: true } });
+  const existing = await prisma.client.findFirst({ where: { id: params.id, ...where } });
   if (!existing) return NextResponse.json({ error: 'Cliente não encontrado' }, { status: 404 });
+
+  const name = body.name !== undefined ? String(body.name).trim() : existing.name;
+  const phone = body.phone !== undefined ? String(body.phone).trim() : existing.phone;
+  if (!name || !phone) {
+    return NextResponse.json({ error: 'Nome e telefone são obrigatórios.' }, { status: 400 });
+  }
 
   const client = await prisma.client.update({
     where: { id: params.id },
     data: {
-      name: body.name,
-      email: body.email ?? null,
-      phone: body.phone,
-      cpfCnpj: body.cpfCnpj ?? null,
-      birthDate: body.birthDate ? new Date(body.birthDate) : null,
-      address: body.address ?? null,
-      city: body.city ?? null,
-      state: body.state ? String(body.state).toUpperCase().slice(0, 2) : null,
-      notes: body.notes ?? null,
+      name,
+      email: body.email !== undefined ? (String(body.email || '').trim() || null) : existing.email,
+      phone,
+      cpfCnpj: body.cpfCnpj !== undefined ? (String(body.cpfCnpj || '').trim() || null) : existing.cpfCnpj,
+      birthDate: body.birthDate !== undefined ? (body.birthDate ? new Date(body.birthDate) : null) : existing.birthDate,
+      address: body.address !== undefined ? (String(body.address || '').trim() || null) : existing.address,
+      city: body.city !== undefined ? (String(body.city || '').trim() || null) : existing.city,
+      state: body.state !== undefined ? (body.state ? String(body.state).toUpperCase().slice(0, 2) : null) : existing.state,
+      notes: body.notes !== undefined ? (String(body.notes || '').trim() || null) : existing.notes,
     },
   });
   return NextResponse.json(client);
@@ -58,8 +64,34 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
   const { user, where } = await ownerScope();
   if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
-  const existing = await prisma.client.findFirst({ where: { id: params.id, ...where }, select: { id: true } });
+  const existing = await prisma.client.findFirst({
+    where: { id: params.id, ...where },
+    select: {
+      id: true,
+      _count: { select: { policies: true, boletos: true, claims: true } },
+    },
+  });
   if (!existing) return NextResponse.json({ error: 'Cliente não encontrado' }, { status: 404 });
-  await prisma.client.delete({ where: { id: params.id } });
+
+  const { policies, boletos, claims } = existing._count;
+  if (policies > 0 || boletos > 0 || claims > 0) {
+    const parts: string[] = [];
+    if (policies > 0) parts.push(`${policies} apólice(s)`);
+    if (boletos > 0) parts.push(`${boletos} boleto(s)`);
+    if (claims > 0) parts.push(`${claims} sinistro(s)`);
+    return NextResponse.json(
+      {
+        error: `Este cliente possui ${parts.join(', ')} vinculado(s) e não pode ser excluído.`,
+      },
+      { status: 409 },
+    );
+  }
+
+  await prisma.$transaction([
+    prisma.deal.updateMany({ where: { clientId: params.id }, data: { clientId: null } }),
+    prisma.activity.updateMany({ where: { clientId: params.id }, data: { clientId: null } }),
+    prisma.client.delete({ where: { id: params.id } }),
+  ]);
+
   return NextResponse.json({ ok: true });
 }

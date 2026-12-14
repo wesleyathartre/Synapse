@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ownerScope } from '@/lib/scope';
+import { parseDueDate } from '@/lib/domain-rules';
 
 function computeStatus(endDate: Date): string {
   const now = new Date();
@@ -52,10 +53,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!client) return NextResponse.json({ error: 'Cliente não encontrado' }, { status: 404 });
 
   // Datas de vigência (padrão: hoje + 1 ano)
-  const startDate = body.startDate ? new Date(body.startDate) : new Date();
+  const startDate = body.startDate ? parseDueDate(body.startDate) : parseDueDate(new Date().toISOString().slice(0, 10));
   const endDate = body.endDate
-    ? new Date(body.endDate)
-    : new Date(new Date(startDate).setFullYear(startDate.getFullYear() + 1));
+    ? parseDueDate(body.endDate)
+    : new Date(new Date(startDate).setFullYear(startDate.getUTCFullYear() + 1));
 
   // Número da apólice: automático (AP-ANO-0001), editável pelo usuário
   const year = startDate.getFullYear();
@@ -104,7 +105,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     let boletosCount = 0;
     if (body.generateBoletos && (deal.premium || 0) > 0) {
-      const firstDue = body.firstDueDate ? new Date(body.firstDueDate) : startDate;
+      const defaultFirstDue = new Date(startDate);
+      defaultFirstDue.setUTCDate(defaultFirstDue.getUTCDate() + 30);
+      const firstDue = body.firstDueDate ? parseDueDate(body.firstDueDate) : defaultFirstDue;
       const dates = buildInstallmentDates(firstDue, paymentType, installments);
       const perParcel = Math.round(((deal.premium || 0) / dates.length) * 100) / 100;
       await tx.boleto.createMany({

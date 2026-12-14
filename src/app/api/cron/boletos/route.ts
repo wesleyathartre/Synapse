@@ -11,6 +11,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { todayBounds } from '@/lib/domain-rules';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -29,11 +30,12 @@ export async function GET(req: NextRequest) {
   }
 
   const now = new Date();
+  const { startOfToday } = todayBounds(now);
 
   const result = await prisma.boleto.updateMany({
     where: {
       status: 'PENDENTE',
-      dueDate: { lt: now },
+      dueDate: { lt: startOfToday },
     },
     data: { status: 'VENCIDO' },
   });

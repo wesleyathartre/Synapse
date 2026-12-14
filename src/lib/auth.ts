@@ -26,6 +26,7 @@ export async function signToken(user: SessionUser): Promise<string> {
 export async function verifyToken(token: string): Promise<SessionUser | null> {
   try {
     const { payload } = await jwtVerify(token, secret);
+    if (payload.purpose === 'password-reset') return null;
     return {
       id: payload.id as string,
       orgId: payload.orgId as string,
@@ -34,6 +35,29 @@ export async function verifyToken(token: string): Promise<SessionUser | null> {
       role: payload.role as string,
       permissions: (payload.permissions as string[] | undefined) ?? [],
     };
+  } catch {
+    return null;
+  }
+}
+
+export async function signPasswordResetToken(userId: string, passwordHash: string): Promise<string> {
+  return new SignJWT({ purpose: 'password-reset', fp: passwordHash.slice(-12) })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setSubject(userId)
+    .setIssuedAt()
+    .setExpirationTime('30m')
+    .sign(secret);
+}
+
+export async function verifyPasswordResetToken(
+  token: string,
+): Promise<{ userId: string; fp: string } | null> {
+  try {
+    const { payload } = await jwtVerify(token, secret);
+    if (payload.purpose !== 'password-reset' || typeof payload.sub !== 'string' || typeof payload.fp !== 'string') {
+      return null;
+    }
+    return { userId: payload.sub, fp: payload.fp };
   } catch {
     return null;
   }

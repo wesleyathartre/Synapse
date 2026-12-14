@@ -10,8 +10,9 @@
 
 import { prisma } from '@/lib/prisma';
 import { chat, llmConfigured } from '@/lib/llm';
+import { ACTIVE_POLICY_STATUSES, todayBounds } from '@/lib/domain-rules';
 
-type Scope = { ownerId?: string };
+type Scope = { orgId?: string; ownerId?: string };
 
 const brl = (n: number) =>
   n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -29,8 +30,10 @@ interface Context {
 
 export async function buildContext(where: Scope): Promise<Context> {
   const now = new Date();
+  const { startOfToday } = todayBounds(now);
   const in7 = daysFromNow(7);
   const in30 = daysFromNow(30);
+  const activeStatus = { in: [...ACTIVE_POLICY_STATUSES] };
 
   const [
     leadsTotal,
@@ -62,20 +65,31 @@ export async function buildContext(where: Scope): Promise<Context> {
       take: 10,
     }),
     prisma.client.count({ where }),
-    prisma.policy.count({ where: { ...where, status: 'ATIVA' } }),
-    prisma.policy.aggregate({ where: { ...where, status: 'ATIVA' }, _sum: { premium: true, commission: true } }),
+    prisma.policy.count({ where: { ...where, status: activeStatus } }),
+    prisma.policy.aggregate({ where: { ...where, status: activeStatus }, _sum: { premium: true, commission: true } }),
     prisma.policy.findMany({
-      where: { ...where, endDate: { lte: in30, gte: now }, status: { in: ['ATIVA', 'A_VENCER'] } },
+      where: { ...where, endDate: { lte: in30, gte: startOfToday }, status: { in: ['ATIVA', 'A_VENCER'] } },
       select: { number: true, clientName: true, product: true, endDate: true, premium: true },
       orderBy: { endDate: 'asc' },
       take: 10,
     }),
-    prisma.boleto.count({ where: { ...where, status: 'PENDENTE' } }),
-    prisma.boleto.aggregate({ where: { ...where, status: 'PENDENTE' }, _sum: { amount: true } }),
-    prisma.boleto.count({ where: { ...where, status: { in: ['PENDENTE', 'VENCIDO'] }, dueDate: { lt: now } } }),
-    prisma.boleto.aggregate({ where: { ...where, status: { in: ['PENDENTE', 'VENCIDO'] }, dueDate: { lt: now } }, _sum: { amount: true } }),
+    prisma.boleto.count({ where: { ...where, status: 'PENDENTE', dueDate: { gte: startOfToday } } }),
+    prisma.boleto.aggregate({ where: { ...where, status: 'PENDENTE', dueDate: { gte: startOfToday } }, _sum: { amount: true } }),
+    prisma.boleto.count({
+      where: {
+        ...where,
+        OR: [{ status: 'VENCIDO' }, { status: 'PENDENTE', dueDate: { lt: startOfToday } }],
+      },
+    }),
+    prisma.boleto.aggregate({
+      where: {
+        ...where,
+        OR: [{ status: 'VENCIDO' }, { status: 'PENDENTE', dueDate: { lt: startOfToday } }],
+      },
+      _sum: { amount: true },
+    }),
     prisma.boleto.findMany({
-      where: { ...where, status: 'PENDENTE', dueDate: { gte: now, lte: in7 } },
+      where: { ...where, status: 'PENDENTE', dueDate: { gte: startOfToday, lte: in7 } },
       select: { clientName: true, description: true, amount: true, dueDate: true },
       orderBy: { dueDate: 'asc' },
       take: 15,

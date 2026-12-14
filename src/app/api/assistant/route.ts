@@ -22,6 +22,14 @@ export async function POST(req: NextRequest) {
   if (!question) return NextResponse.json({ error: 'Pergunta vazia.' }, { status: 400 });
   if (question.length > 500) return NextResponse.json({ error: 'Pergunta muito longa.' }, { status: 400 });
 
-  const { answer, usedAI } = await answerQuestion(question, where);
-  return NextResponse.json({ answer, usedAI });
+  try {
+    const { answer, usedAI } = await answerQuestion(question, where);
+    return NextResponse.json({ answer, usedAI });
+  } catch (err) {
+    console.error('[assistant]', err);
+    return NextResponse.json(
+      { error: 'Não foi possível consultar sua carteira agora. Tente novamente em instantes.' },
+      { status: 500 },
+    );
+  }
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Plus, GripVertical, Phone, Loader2, Trophy } from 'lucide-react';
+import { Plus, GripVertical, Phone, Loader2, Trophy, CheckCircle2, AlertCircle } from 'lucide-react';
 import { Modal, Field, Input, Select, Button, Badge } from '@/components/ui';
 import { money, moneyShort, formatDate, cx } from '@/lib/format';
 import { STAGES } from '@/lib/constants';
@@ -43,6 +43,11 @@ const emptyForm = () => ({
 });
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
+const plusDaysStr = (days: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+};
 const plusOneYearStr = () => {
   const d = new Date();
   d.setFullYear(d.getFullYear() + 1);
@@ -57,7 +62,7 @@ const emptyWinForm = () => ({
   paymentType: 'UNICO',
   installments: '1',
   generateBoletos: true,
-  firstDueDate: todayStr(),
+  firstDueDate: plusDaysStr(30),
 });
 
 export default function FunilPage() {
@@ -75,9 +80,10 @@ export default function FunilPage() {
   const [winDeal, setWinDeal] = useState<Deal | null>(null);
   const [winForm, setWinForm] = useState(emptyWinForm());
   const [winSaving, setWinSaving] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const load = async () => {
-    const res = await fetch('/api/deals?status=OPEN');
+    const res = await fetch('/api/deals?status=OPEN,WON');
     const data = await res.json();
     setDeals(Array.isArray(data.data) ? data.data : []);
     setLoading(false);
@@ -154,13 +160,15 @@ export default function FunilPage() {
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setWinDeal(null);
-        load();
-        alert(
-          `Venda fechada! Apólice ${data.policy?.number || ''} criada` +
+        await load();
+        setFeedback({
+          type: 'ok',
+          text:
+            `Venda fechada! Apólice ${data.policy?.number || ''} criada` +
             (data.boletos ? ` com ${data.boletos} boleto(s).` : '.'),
-        );
+        });
       } else {
-        alert(data.error || 'Erro ao fechar a venda');
+        setFeedback({ type: 'err', text: data.error || 'Erro ao fechar a venda.' });
       }
     } finally {
       setWinSaving(false);
@@ -189,7 +197,9 @@ export default function FunilPage() {
     }
   };
 
-  const totalPipeline = deals.reduce((a, d) => a + (d.premium || 0), 0);
+  const openDeals = deals.filter((d) => d.status !== 'WON');
+  const wonDeals = deals.filter((d) => d.status === 'WON');
+  const totalPipeline = openDeals.reduce((a, d) => a + (d.premium || 0), 0);
 
   return (
     <div className="p-5 md:p-8 h-full flex flex-col">
@@ -197,13 +207,31 @@ export default function FunilPage() {
         <div>
           <h1 className="text-2xl md:text-3xl font-bold text-slate-800">Funil de Vendas</h1>
           <p className="text-slate-500 text-sm mt-1">
-            {deals.length} oportunidades · {money(totalPipeline)} em prêmios
+            {openDeals.length} em andamento · {wonDeals.length} ganhas · {money(totalPipeline)} em pipeline
           </p>
         </div>
         <Button onClick={() => setShowForm(true)}>
           <Plus size={18} /> Nova oportunidade
         </Button>
       </div>
+
+      {feedback && (
+        <div
+          className={`mb-4 rounded-xl px-4 py-3 text-sm flex items-center justify-between gap-3 border ${
+            feedback.type === 'ok'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-red-50 border-red-200 text-red-700'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {feedback.type === 'ok' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+            {feedback.text}
+          </span>
+          <button type="button" onClick={() => setFeedback(null)} className="text-xs opacity-70 hover:opacity-100">
+            Fechar
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div className="flex-1 flex items-center justify-center text-slate-400">
@@ -243,14 +271,18 @@ export default function FunilPage() {
                   <div className="flex-1 overflow-y-auto px-2 pb-2 space-y-2 no-scrollbar min-h-[120px]">
                     {items.map((deal) => {
                       const prod = PRODUCTS[deal.product] || { label: deal.product, color: '#94a3b8', emoji: '' };
+                      const isWon = deal.status === 'WON' || deal.stage === 'GANHO';
                       return (
                         <div
                           key={deal.id}
-                          draggable
-                          onDragStart={() => setDragId(deal.id)}
+                          draggable={!isWon}
+                          onDragStart={() => !isWon && setDragId(deal.id)}
                           onDragEnd={() => setDragId(null)}
                           className={cx(
-                            'bg-white rounded-lg border border-slate-200 p-3 shadow-sm cursor-grab active:cursor-grabbing hover:shadow-md transition-shadow',
+                            'bg-white rounded-lg border p-3 shadow-sm transition-shadow',
+                            isWon
+                              ? 'border-emerald-200 bg-emerald-50/30'
+                              : 'border-slate-200 cursor-grab active:cursor-grabbing hover:shadow-md',
                             dragId === deal.id && 'opacity-50',
                           )}
                         >
@@ -261,17 +293,21 @@ export default function FunilPage() {
                             >
                               {prod.emoji} {prod.label}
                             </span>
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                title="Fechar venda (gerar apólice)"
-                                onClick={(e) => { e.stopPropagation(); openWin(deal); }}
-                                className="text-slate-300 hover:text-emerald-600 transition-colors"
-                              >
-                                <Trophy size={13} />
-                              </button>
-                              <GripVertical size={14} className="text-slate-300" />
-                            </div>
+                            {isWon ? (
+                              <Badge color="emerald">✓ Ganho</Badge>
+                            ) : (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  title="Fechar venda (gerar apólice)"
+                                  onClick={(e) => { e.stopPropagation(); openWin(deal); }}
+                                  className="text-slate-300 hover:text-emerald-600 transition-colors"
+                                >
+                                  <Trophy size={13} />
+                                </button>
+                                <GripVertical size={14} className="text-slate-300" />
+                              </div>
+                            )}
                           </div>
                           <p className="text-sm font-semibold text-slate-800 mt-2 leading-snug">{deal.clientName}</p>
                           {deal.clientPhone && (

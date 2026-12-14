@@ -68,6 +68,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [boletos, setBoletos] = useState<Boleto[]>([]);
 
   // OWNER nao tem dashboard operacional: vai direto para o painel da plataforma.
@@ -75,7 +76,9 @@ export default function DashboardPage() {
     if (user?.role === 'OWNER') router.replace('/plataforma');
   }, [user, router]);
 
-  useEffect(() => {
+  const loadDashboard = useCallback(() => {
+    setLoading(true);
+    setLoadError(false);
     fetch('/api/dashboard')
       .then((r) => {
         if (r.status === 401) {
@@ -87,8 +90,12 @@ export default function DashboardPage() {
       })
       .then((d) => {
         if (d && d.kpis) setData(d);
+        else if (d !== null) setLoadError(true);
       })
-      .catch(() => setData(null))
+      .catch(() => {
+        setData(null);
+        setLoadError(true);
+      })
       .finally(() => setLoading(false));
 
     // Boletos da semana
@@ -98,9 +105,14 @@ export default function DashboardPage() {
       .catch(() => {});
   }, []);
 
-  if (loading || !data) {
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
+
+  if (loading) {
     return (
-      <div className="p-6 md:p-8">
+      <div className="p-6 md:p-8 max-w-7xl mx-auto">
+        <p className="text-xs font-medium text-slate-400 mb-4">Carregando painel...</p>
         <div className="animate-pulse space-y-6">
           <div className="h-8 w-48 bg-slate-200 rounded" />
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -109,6 +121,25 @@ export default function DashboardPage() {
             ))}
           </div>
         </div>
+      </div>
+    );
+  }
+
+  if (loadError || !data) {
+    return (
+      <div className="p-6 md:p-8 max-w-xl mx-auto">
+        <Card className="p-6 text-center space-y-3">
+          <AlertTriangle size={28} className="text-amber-500 mx-auto" />
+          <h2 className="font-bold text-slate-800">Não foi possível carregar o painel</h2>
+          <p className="text-sm text-slate-500">Verifique sua conexão e tente novamente.</p>
+          <button
+            type="button"
+            onClick={loadDashboard}
+            className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"
+          >
+            Tentar novamente
+          </button>
+        </Card>
       </div>
     );
   }

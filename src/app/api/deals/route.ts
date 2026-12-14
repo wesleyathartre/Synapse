@@ -9,7 +9,10 @@ export async function GET(req: NextRequest) {
 
   const status = req.nextUrl.searchParams.get('status') || 'OPEN';
   const w: any = { ...where };
-  if (status !== 'ALL') w.status = status;
+  if (status !== 'ALL') {
+    const list = status.split(',').map((s) => s.trim()).filter(Boolean);
+    w.status = list.length > 1 ? { in: list } : list[0];
+  }
 
   const data = await prisma.deal.findMany({
     where: w,

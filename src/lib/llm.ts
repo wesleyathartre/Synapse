@@ -18,6 +18,18 @@ export function llmConfigured(): boolean {
   return !!(process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY || process.env.GROQ_API_KEY);
 }
 
+const LLM_TIMEOUT_MS = 8000;
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = LLM_TIMEOUT_MS): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Formato OpenAI-compatível (usado por OpenAI e Groq).
 async function chatOpenAiCompat(
   provider: 'openai' | 'groq',
@@ -28,7 +40,7 @@ async function chatOpenAiCompat(
   user: string,
 ): Promise<LlmResult | null> {
   try {
-    const res = await fetch(url, {
+    const res = await fetchWithTimeout(url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -49,7 +61,7 @@ async function chatOpenAiCompat(
     const text = data?.choices?.[0]?.message?.content?.trim();
     return text ? { text, provider } : null;
   } catch (err) {
-    console.error(`[llm:${provider}] erro de rede`, err);
+    console.error(`[llm:${provider}] erro ou timeout`, err);
     return null;
   }
 }
@@ -57,7 +69,7 @@ async function chatOpenAiCompat(
 async function chatAnthropic(key: string, system: string, user: string): Promise<LlmResult | null> {
   try {
     const model = process.env.ANTHROPIC_MODEL || 'claude-3-5-haiku-20241022';
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
+    const res = await fetchWithTimeout('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
         'x-api-key': key,
@@ -80,7 +92,7 @@ async function chatAnthropic(key: string, system: string, user: string): Promise
     const text = data?.content?.[0]?.text?.trim();
     return text ? { text, provider: 'anthropic' } : null;
   } catch (err) {
-    console.error('[llm:anthropic] erro de rede', err);
+    console.error('[llm:anthropic] erro ou timeout', err);
     return null;
   }
 }

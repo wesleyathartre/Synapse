@@ -5,6 +5,7 @@ import { Plus, Search, FileText, Loader2, CalendarClock, Paperclip, Upload, Down
 import { Card, Modal, Field, Input, Select, Button, Badge, Empty } from '@/components/ui';
 import { money, formatDate, daysUntil } from '@/lib/format';
 import { POLICY_STATUS } from '@/lib/constants';
+import { ACTIVE_POLICY_STATUSES } from '@/lib/domain-rules';
 import { useProducts } from '@/contexts/ProductsContext';
 
 interface Policy {
@@ -130,6 +131,7 @@ export default function ApolicesPage() {
   };
 
   const totalCommission = policies.reduce((a, p) => a + (p.commission || 0), 0);
+  const activeCount = policies.filter((p) => (ACTIVE_POLICY_STATUSES as readonly string[]).includes(p.status)).length;
 
   const openAttachments = async (p: Policy) => {
     setAttachPolicy(p);
@@ -185,7 +187,7 @@ export default function ApolicesPage() {
         <div>
           <h1 className="text-2xl md:text-3xl font-bold text-slate-800">Apólices</h1>
           <p className="text-slate-500 text-sm mt-1">
-            {policies.length} apólices · {money(totalCommission)} em comissão
+            {activeCount} vigentes de {policies.length} apólices · {money(totalCommission)} em comissão
           </p>
         </div>
         <Button onClick={() => setShowForm(true)}>

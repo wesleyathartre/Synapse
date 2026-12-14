@@ -5,7 +5,7 @@
  *
  * Para ativar:
  *  1. Configure WHATSAPP_VERIFY_TOKEN, WHATSAPP_ACCESS_TOKEN e
- *     WHATSAPP_PHONE_NUMBER_ID no painel da Vercel ou .env.
+ *     WHATSAPP_PHONE_NUMBER_ID nas variáveis de ambiente do servidor.
  *  2. Registre este endpoint no Meta Developer Console (WhatsApp > Configuração).
  *  3. Ative o SDR na tabela SdrConfig para o corretor desejado.
  */
@@ -20,10 +20,13 @@ import {
   type SdrMessage,
 } from '@/lib/sdr-engine';
 
-const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || 'synapse-sdr-token';
+const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || '';
 
 // ── GET — verificação do webhook pela Meta (WhatsApp Business) ───────────────
 export async function GET(req: NextRequest) {
+  if (!VERIFY_TOKEN) {
+    return NextResponse.json({ error: 'Webhook não configurado' }, { status: 503 });
+  }
   const params = req.nextUrl.searchParams;
   const mode      = params.get('hub.mode');
   const token     = params.get('hub.verify_token');

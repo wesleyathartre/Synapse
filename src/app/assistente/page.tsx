@@ -30,20 +30,28 @@ export default function AssistentePage() {
     setInput('');
     setMessages((m) => [...m, { role: 'user', content: q }]);
     setLoading(true);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 18_000);
     try {
       const res = await fetch('/api/assistant', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: q }),
+        signal: ctrl.signal,
       });
       const data = await res.json().catch(() => ({}));
-      const content = res.ok
-        ? data.answer
-        : data.error || 'Não consegui responder agora. Tente novamente.';
+      const content =
+        res.ok && data.answer
+          ? data.answer
+          : data.error || 'O assistente demorou além do esperado. Tente novamente em instantes.';
       setMessages((m) => [...m, { role: 'assistant', content, usedAI: data.usedAI }]);
     } catch {
-      setMessages((m) => [...m, { role: 'assistant', content: 'Erro de conexão. Tente novamente.' }]);
+      setMessages((m) => [
+        ...m,
+        { role: 'assistant', content: 'Tempo esgotado ou erro de conexão ao consultar sua base. Tente novamente.' },
+      ]);
     } finally {
+      clearTimeout(timer);
       setLoading(false);
       requestAnimationFrame(() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' }));
     }

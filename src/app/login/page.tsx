@@ -29,9 +29,16 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // forgot password
+  const [forgotMode, setForgotMode] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotMsg, setForgotMsg] = useState('');
+
   const switchTab = (t: Tab) => {
     setTab(t);
+    setForgotMode(false);
     setError('');
+    setForgotMsg('');
   };
 
   const doLogin = async (e: React.FormEvent) => {
@@ -51,6 +58,32 @@ export default function LoginPage() {
       }
       await refresh();
       router.push('/');
+    } catch {
+      setError('Erro de conexão com o servidor');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const doForgot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    setForgotMsg('');
+    try {
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: forgotEmail }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || 'Não foi possível enviar o link de recuperação.');
+        return;
+      }
+      setForgotMsg(
+        data.message || 'Se o e-mail estiver cadastrado, enviaremos um link para redefinir sua senha.',
+      );
     } catch {
       setError('Erro de conexão com o servidor');
     } finally {
@@ -133,13 +166,63 @@ export default function LoginPage() {
           )}
 
           {tab === 'login' ? (
+            forgotMode ? (
+              <form onSubmit={doForgot} className="space-y-4">
+                <div>
+                  <h2 className="text-base font-bold text-slate-800">Recuperar senha</h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Informe o e-mail da sua conta para receber um link temporário de redefinição.
+                  </p>
+                </div>
+                {forgotMsg && (
+                  <div className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                    {forgotMsg}
+                  </div>
+                )}
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 mb-1.5">E-mail</label>
+                  <input
+                    type="email"
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    className={inputCls}
+                    placeholder="voce@corretora.com"
+                    required
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full bg-brand-600 hover:bg-brand-700 text-white font-semibold py-2.5 rounded-lg transition-all active:scale-95 disabled:opacity-60 flex items-center justify-center gap-2"
+                >
+                  {loading && <Loader2 size={18} className="animate-spin" />}
+                  {loading ? 'Enviando...' : 'Enviar link de recuperação'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setForgotMode(false); setError(''); setForgotMsg(''); }}
+                  className="w-full text-xs text-slate-500 hover:text-brand-600 font-medium py-1"
+                >
+                  ← Voltar para o login
+                </button>
+              </form>
+            ) : (
             <form onSubmit={doLogin} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-500 mb-1.5">E-mail</label>
                 <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} placeholder="voce@corretora.com" required />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-500 mb-1.5">Senha</label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-bold text-slate-500">Senha</label>
+                  <button
+                    type="button"
+                    onClick={() => { setForgotMode(true); setForgotEmail(email); setError(''); setForgotMsg(''); }}
+                    className="text-xs text-brand-600 hover:underline font-medium"
+                  >
+                    Esqueci minha senha
+                  </button>
+                </div>
                 <div className="relative">
                   <input type={showPass ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} className={inputCls} placeholder="••••••" required />
                   <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
@@ -152,6 +235,7 @@ export default function LoginPage() {
                 {loading ? 'Entrando...' : 'Entrar'}
               </button>
             </form>
+            )
           ) : (
             <form onSubmit={doSignup} className="space-y-4">
               <div>

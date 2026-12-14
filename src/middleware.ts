@@ -8,7 +8,7 @@ const secret = new TextEncoder().encode(
 );
 
 // Rotas que não exigem login
-const PUBLIC_PATHS = ['/login', '/privacidade'];
+const PUBLIC_PATHS = ['/login', '/privacidade', '/redefinir-senha'];
 
 async function getPayload(token?: string): Promise<JWTPayload | null> {
   if (!token) return null;

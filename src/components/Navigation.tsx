@@ -148,13 +148,27 @@ export function Sidebar() {
       <div className="p-3 border-t border-white/10">
         <div className="flex items-center gap-3 px-2 py-2">
           <Link href="/conta" className="flex items-center gap-3 flex-1 min-w-0 rounded-lg hover:bg-white/10 px-1 py-1 -mx-1 transition-colors" title="Minha conta">
-            <div className="w-9 h-9 rounded-full bg-brand-600 flex items-center justify-center text-xs font-bold">
-              {user ? initials(user.name) : '?'}
-            </div>
-            <div className="flex-1 min-w-0 leading-tight">
-              <p className="text-sm font-semibold truncate">{user?.name || '—'}</p>
-              <p className="text-[11px] text-slate-400 truncate">{user?.role === 'OWNER' ? 'Plataforma' : user?.role === 'ADMIN' ? 'Administrador' : 'Corretor'}</p>
-            </div>
+            {user ? (
+              <>
+                <div className="w-9 h-9 rounded-full bg-brand-600 flex items-center justify-center text-xs font-bold shrink-0">
+                  {initials(user.name)}
+                </div>
+                <div className="flex-1 min-w-0 leading-tight">
+                  <p className="text-sm font-semibold truncate">{user.name}</p>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {user.role === 'OWNER' ? 'Plataforma' : user.role === 'ADMIN' ? 'Administrador' : 'Corretor'}
+                  </p>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="w-9 h-9 rounded-full bg-white/10 animate-pulse shrink-0" />
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <div className="h-3.5 w-24 bg-white/10 rounded animate-pulse" />
+                  <div className="h-2.5 w-16 bg-white/10 rounded animate-pulse" />
+                </div>
+              </>
+            )}
           </Link>
           <button onClick={logout} title="Sair" className="p-2 text-slate-400 hover:text-red-400 transition-colors">
             <LogOut size={18} />
@@ -211,7 +225,7 @@ export function MobileHeader() {
         <span className="font-bold text-sm">Synapse CRM</span>
       </div>
       <Link href="/conta" title="Minha conta" className="w-8 h-8 rounded-full bg-brand-600 flex items-center justify-center text-xs font-bold">
-        {user ? initials(user.name) : '?'}
+        {user ? initials(user.name) : '•'}
       </Link>
     </header>
   );

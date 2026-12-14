@@ -138,7 +138,7 @@ export default function BoletosPage() {
   const [policies,   setPolicies]   = useState<PolicyOpt[]>([]);
   const [loading,    setLoading]    = useState(true);
   const [search,     setSearch]     = useState('');
-  const [rangeFilter, setRangeFilter] = useState('week');
+  const [rangeFilter, setRangeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [showForm,   setShowForm]   = useState(false);
   const [form,       setForm]       = useState(emptyForm());
@@ -164,20 +164,9 @@ export default function BoletosPage() {
 
     setBoletos(list);
 
-    // Calcula estatísticas locais
-    const now   = new Date();
-    const today = new Date(); today.setHours(23, 59, 59, 999);
-    const in3d  = new Date(); in3d.setDate(in3d.getDate() + 3); in3d.setHours(23, 59, 59, 999);
-    const in7d  = new Date(); in7d.setDate(in7d.getDate() + 7); in7d.setHours(23, 59, 59, 999);
-
-    const pending = list.filter((b) => b.status === 'PENDENTE' || b.status === 'VENCIDO');
-    setStats({
-      overdue:     pending.filter((b) => new Date(b.dueDate) < now).length,
-      today:       pending.filter((b) => new Date(b.dueDate) <= today && new Date(b.dueDate) >= now).length,
-      in3days:     pending.filter((b) => new Date(b.dueDate) <= in3d && new Date(b.dueDate) > today).length,
-      week:        pending.filter((b) => new Date(b.dueDate) <= in7d && new Date(b.dueDate) > in3d).length,
-      totalAmount: pending.reduce((sum, b) => sum + b.amount, 0),
-    });
+    if (data.stats) {
+      setStats(data.stats);
+    }
 
     setLoading(false);
   }, [rangeFilter, statusFilter, search]);
@@ -295,7 +284,7 @@ export default function BoletosPage() {
         <StatCard
           label="Total a receber"
           value={money(stats.totalAmount)}
-          hint="Pendentes da semana"
+          hint="Boletos em aberto"
           icon={<TrendingUp size={20} />}
           accent="emerald"
         />
