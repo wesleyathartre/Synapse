@@ -26,6 +26,7 @@ import {
   Building2,
   Wrench,
   Tag,
+  Truck,
 } from 'lucide-react';
 
 export const NAV = [
@@ -35,6 +36,7 @@ export const NAV = [
   { href: '/leads',     label: 'Leads',     icon: UserPlus },
   { href: '/clientes',  label: 'Clientes',  icon: Users },
   { href: '/apolices',  label: 'Apólices',  icon: FileText },
+  { href: '/logistica', label: 'Logística', icon: Truck },
   { href: '/sinistros', label: 'Sinistros', icon: ShieldAlert },
   { href: '/boletos',   label: 'Boletos',   icon: Receipt },
   { href: '/financeiro', label: 'Financeiro', icon: Wallet },
@@ -80,6 +82,7 @@ export function Sidebar() {
       : NAV.filter(
           (item) =>
             (item.href !== '/sinistros' || labels.hasClaims) &&
+            (item.href !== '/logistica' || (labels.code === 'INDUSTRIA_DISTRIBUIDORA' && !!org?.treEnabled)) &&
             canAccessKey(user.role, user.permissions, moduleKeyForPath(item.href) || ''),
         );
 
@@ -212,7 +215,7 @@ export function Sidebar() {
 // ------- Bottom nav (mobile / app) -------
 export function MobileNav() {
   const pathname = usePathname();
-  const { user, loading } = useAuth();
+  const { user, org, loading } = useAuth();
   const labels = useSegment();
   const navLabel = (href: string, defaultLabel: string) => {
     if (href === '/apolices') return labels.itemPlural;
@@ -227,6 +230,7 @@ export function MobileNav() {
       : NAV.filter(
           (item) =>
             (item.href !== '/sinistros' || labels.hasClaims) &&
+            (item.href !== '/logistica' || (labels.code === 'INDUSTRIA_DISTRIBUIDORA' && !!org?.treEnabled)) &&
             canAccessKey(user.role, user.permissions, moduleKeyForPath(item.href) || ''),
         );
   const items = !ready

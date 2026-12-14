@@ -36,8 +36,27 @@ export function isDeliveryStatus(v: string): v is DeliveryStatus {
 const WEBHOOK_TOLERANCE_MS = 5 * 60 * 1000;
 const SEND_TIMEOUT_MS = 8000;
 
-export function treConfigured(): boolean {
-  return !!(process.env.TRE_API_URL && process.env.TRE_API_KEY);
+function parseOrgApiKeys(): Record<string, string> {
+  const raw = process.env.TRE_INTEGRATION_KEYS;
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function resolveTreApiKey(orgId?: string): string {
+  const map = parseOrgApiKeys();
+  if (orgId && typeof map[orgId] === 'string' && map[orgId].trim()) {
+    return map[orgId].trim();
+  }
+  return (process.env.TRE_API_KEY || '').trim();
+}
+
+export function treConfigured(orgId?: string): boolean {
+  return !!(process.env.TRE_API_URL && resolveTreApiKey(orgId));
 }
 
 function treBase(): string {
@@ -152,7 +171,7 @@ export async function buildTrePayload(p: PolicyForDelivery) {
   };
 }
 
-async function treFetch(path: string, init: { method: string; body?: unknown }) {
+async function treFetch(path: string, init: { method: string; body?: unknown; orgId?: string }) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), SEND_TIMEOUT_MS);
   try {
@@ -160,7 +179,7 @@ async function treFetch(path: string, init: { method: string; body?: unknown }) 
       method: init.method,
       headers: {
         'Content-Type': 'application/json',
-        'x-api-key': process.env.TRE_API_KEY || '',
+        'x-api-key': resolveTreApiKey(init.orgId),
       },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       signal: ctrl.signal,
@@ -179,7 +198,7 @@ export async function sendDeliveryToTre(policyId: string): Promise<{ ok: boolean
   if (!policy) return { ok: false, error: 'Pedido não encontrado' };
   if (policy.deliveryMode !== 'ENTREGA') return { ok: false, error: 'Pedido marcado como retirada no local.' };
 
-  if (!treConfigured()) {
+  if (!treConfigured(policy.orgId)) {
     await prisma.policy.update({
       where: { id: policy.id },
       data: {
@@ -195,7 +214,7 @@ export async function sendDeliveryToTre(policyId: string): Promise<{ ok: boolean
   const attempts = (policy.deliveryAttempts || 0) + 1;
 
   try {
-    const res = await treFetch('/integracoes/synapse/pedidos', { method: 'POST', body: payload });
+    const res = await treFetch('/integracoes/synapse/pedidos', { method: 'POST', body: payload, orgId: policy.orgId });
     if (res.ok && (res.json.entregaId || res.json.entrega_id)) {
       const entregaId = String(res.json.entregaId || res.json.entrega_id);
       await prisma.policy.update({
@@ -248,12 +267,13 @@ export async function sendDeliveryToTre(policyId: string): Promise<{ ok: boolean
 export async function cancelDeliveryOnTre(policyId: string): Promise<{ ok: boolean; occurrence?: boolean; error?: string }> {
   const policy = await prisma.policy.findUnique({ where: { id: policyId } });
   if (!policy || !policy.treDeliveryId) return { ok: true };
-  if (!treConfigured()) return { ok: false, error: 'Integração com o TRE não configurada.' };
+  if (!treConfigured(policy.orgId)) return { ok: false, error: 'Integração com o TRE não configurada.' };
 
   try {
     const res = await treFetch(`/integracoes/synapse/pedidos/${encodeURIComponent(policy.id)}/cancelar`, {
       method: 'POST',
       body: { empresa_id: policy.orgId, motivo: 'Pedido cancelado no Synapse' },
+      orgId: policy.orgId,
     });
     await logIntegration({ orgId: policy.orgId, direction: 'OUT', endpoint: 'POST /integracoes/synapse/pedidos/:id/cancelar', ref: policy.number, ok: res.ok, statusCode: res.status, message: res.ok ? (res.json.ocorrencia ? 'Já em rota: virou ocorrência' : 'Entrega cancelada') : String(res.json.message || '').slice(0, 200) });
     if (!res.ok) return { ok: false, error: String(res.json.message || `TRE respondeu ${res.status}`) };
