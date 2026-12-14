@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ownerScope } from '@/lib/scope';
+import { toMoney } from '@/lib/validation';
 
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   const { user, where } = await ownerScope();
@@ -45,9 +46,14 @@ export async function PATCH(req: NextRequest, ctx: { params: { id: string } }) {
 }
 
 // Converte lead em cliente + oportunidade no funil (idempotente e atômico)
-export async function POST(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const { user, where } = await ownerScope();
   if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
+
+  const body = await req.json().catch(() => ({} as Record<string, unknown>));
+  const initialPremium = toMoney(body.premium ?? body.value);
+  const initialValue = toMoney(body.value ?? body.premium);
+  const initialCommission = toMoney(body.commission);
 
   const lead = await prisma.lead.findFirst({ where: { id: params.id, ...where } });
   if (!lead) return NextResponse.json({ error: 'Lead não encontrado' }, { status: 404 });
@@ -101,6 +107,9 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
           title: `${lead.interest} — ${lead.name}`,
           product: lead.interest,
           stage: 'NOVO',
+          value: initialValue,
+          premium: initialPremium,
+          commission: initialCommission,
           clientId: client.id,
           clientName: client.name,
           clientPhone: client.phone,

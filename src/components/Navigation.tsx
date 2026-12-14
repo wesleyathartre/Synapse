@@ -61,7 +61,7 @@ export const OWNER_NAV = [
 // ------- Sidebar (desktop) -------
 export function Sidebar() {
   const pathname = usePathname();
-  const { user, org, logout } = useAuth();
+  const { user, org, loading, logout } = useAuth();
   const labels = useSegment();
 
   const navLabel = (href: string, defaultLabel: string) => {
@@ -71,13 +71,16 @@ export function Sidebar() {
   };
 
   // OWNER da plataforma nao usa os menus operacionais do cliente.
-  const visibleNav =
-    user?.role === 'OWNER'
+  // Evita flash de Apolices/Sinistros antes de /api/auth/me carregar o segmento real.
+  const ready = !loading && !!user;
+  const visibleNav = !ready
+    ? []
+    : user.role === 'OWNER'
       ? []
       : NAV.filter(
           (item) =>
             (item.href !== '/sinistros' || labels.hasClaims) &&
-            canAccessKey(user?.role || '', user?.permissions, moduleKeyForPath(item.href) || ''),
+            canAccessKey(user.role, user.permissions, moduleKeyForPath(item.href) || ''),
         );
 
   return (
@@ -85,15 +88,31 @@ export function Sidebar() {
       <div className="px-5 py-5 flex items-center gap-2.5 border-b border-white/10">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/logo-mark.png" alt="Synapse CRM" className="w-9 h-9 rounded-lg shrink-0" />
-        <div className="leading-tight min-w-0">
-          <p className="font-bold text-sm truncate">{org?.name || 'Synapse CRM'}</p>
-          <p className="text-[11px] text-slate-400 truncate">
-            {user?.role === 'OWNER' ? 'Plataforma' : labels.sellerHeaderSubtitle}
-          </p>
+        <div className="leading-tight min-w-0 flex-1">
+          {ready ? (
+            <>
+              <p className="font-bold text-sm truncate">{org?.name || 'Synapse CRM'}</p>
+              <p className="text-[11px] text-slate-400 truncate">
+                {user.role === 'OWNER' ? 'Plataforma' : labels.sellerHeaderSubtitle}
+              </p>
+            </>
+          ) : (
+            <div className="space-y-1.5">
+              <div className="h-3.5 w-28 bg-white/15 rounded animate-pulse" />
+              <div className="h-2.5 w-20 bg-white/10 rounded animate-pulse" />
+            </div>
+          )}
         </div>
       </div>
 
       <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-1">
+        {!ready && (
+          <div className="space-y-2 px-1">
+            {[...Array(7)].map((_, idx) => (
+              <div key={idx} className="h-9 bg-white/10 rounded-lg animate-pulse" />
+            ))}
+          </div>
+        )}
         {visibleNav.map((item) => {
           const active = pathname === item.href;
           return (
@@ -193,26 +212,32 @@ export function Sidebar() {
 // ------- Bottom nav (mobile / app) -------
 export function MobileNav() {
   const pathname = usePathname();
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const labels = useSegment();
   const navLabel = (href: string, defaultLabel: string) => {
     if (href === '/apolices') return labels.itemPlural;
     if (href === '/seguradoras') return labels.supplierPlural;
     return defaultLabel;
   };
-  const visibleNav =
-    user?.role === 'OWNER'
+  const ready = !loading && !!user;
+  const visibleNav = !ready
+    ? []
+    : user.role === 'OWNER'
       ? []
       : NAV.filter(
           (item) =>
             (item.href !== '/sinistros' || labels.hasClaims) &&
-            canAccessKey(user?.role || '', user?.permissions, moduleKeyForPath(item.href) || ''),
+            canAccessKey(user.role, user.permissions, moduleKeyForPath(item.href) || ''),
         );
-  const items = user?.role === 'ADMIN' ? [...visibleNav, ...ADMIN_NAV]
-    : user?.role === 'OWNER' ? [...visibleNav, ...OWNER_NAV]
-    : visibleNav;
+  const items = !ready
+    ? []
+    : user.role === 'ADMIN'
+      ? [...visibleNav, ...ADMIN_NAV]
+      : user.role === 'OWNER'
+        ? [...visibleNav, ...OWNER_NAV]
+        : visibleNav;
   return (
-    <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 flex justify-around safe-bottom">
+    <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 flex justify-around safe-bottom min-h-[52px]">
       {items.map((item) => {
         const active = pathname === item.href;
         return (

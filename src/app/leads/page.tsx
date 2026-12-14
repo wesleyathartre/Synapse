@@ -7,6 +7,7 @@ import { Card, Modal, Field, Input, Select, Textarea, Button, Badge, Empty } fro
 import { formatDate } from '@/lib/format';
 import { LEAD_STATUS, LEAD_SOURCES, LEAD_TEMP } from '@/lib/constants';
 import { useProducts } from '@/contexts/ProductsContext';
+import { useSegment } from '@/contexts/AuthContext';
 
 interface Lead {
   id: string;
@@ -34,6 +35,7 @@ const emptyForm = (defaultInterest = 'AUTO') => ({
 
 export default function LeadsPage() {
   const { map: PRODUCTS, groups: PRODUCT_GROUPS, defaultProductCode } = useProducts();
+  const labels = useSegment();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -44,6 +46,7 @@ export default function LeadsPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [convertTarget, setConvertTarget] = useState<Lead | null>(null);
+  const [convertValue, setConvertValue] = useState('');
   const [converting, setConverting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Lead | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -146,7 +149,14 @@ export default function LeadsPage() {
     setConverting(true);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/leads/${convertTarget.id}`, { method: 'POST' });
+      const res = await fetch(`/api/leads/${convertTarget.id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          premium: convertValue || 0,
+          value: convertValue || 0,
+        }),
+      });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         const msg = data.reusedClient
@@ -275,7 +285,7 @@ export default function LeadsPage() {
                           {lead.status !== 'CONVERTIDO' ? (
                             <button
                               type="button"
-                              onClick={() => { setFeedback(null); setConvertTarget(lead); }}
+                              onClick={() => { setFeedback(null); setConvertValue(''); setConvertTarget(lead); }}
                               title="Converter em cliente + oportunidade"
                               className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700"
                             >
@@ -387,6 +397,16 @@ export default function LeadsPage() {
               <li>• Abre uma oportunidade na etapa <strong>Novo</strong> do funil de vendas.</li>
               <li>• Marca este lead como <strong>Convertido</strong> para evitar duplicidade.</li>
             </ul>
+            <Field label={`${labels.dealValueField} (opcional)`}>
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                value={convertValue}
+                onChange={(e) => setConvertValue(e.target.value)}
+                placeholder="0,00 — pode preencher ou ajustar no funil"
+              />
+            </Field>
             <div className="flex justify-end gap-2 pt-1">
               <Button type="button" variant="secondary" disabled={converting} onClick={() => setConvertTarget(null)}>
                 Cancelar

@@ -45,22 +45,29 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
   const body = await req.json().catch(() => ({}));
 
-  const existing = await prisma.deal.findFirst({ where: { id: params.id, ...where }, select: { id: true } });
+  const existing = await prisma.deal.findFirst({ where: { id: params.id, ...where } });
   if (!existing) return NextResponse.json({ error: 'Oportunidade não encontrada' }, { status: 404 });
+
+  const nextCloseDate =
+    body.expectedCloseDate === '' || body.expectedCloseDate === null
+      ? null
+      : body.expectedCloseDate !== undefined
+        ? new Date(body.expectedCloseDate)
+        : existing.expectedCloseDate;
 
   const deal = await prisma.deal.update({
     where: { id: params.id },
     data: {
-      title: body.title,
-      product: body.product,
-      stage: body.stage,
-      value: toMoney(body.value),
-      premium: toMoney(body.premium),
-      commission: toMoney(body.commission),
-      probability: toPercent(body.probability, 0),
-      expectedCloseDate: body.expectedCloseDate ? new Date(body.expectedCloseDate) : null,
-      clientName: body.clientName,
-      clientPhone: body.clientPhone ?? null,
+      title: body.title !== undefined && String(body.title).trim() ? String(body.title).trim() : existing.title,
+      product: body.product ?? existing.product,
+      stage: body.stage ?? existing.stage,
+      value: body.value !== undefined ? toMoney(body.value) : existing.value,
+      premium: body.premium !== undefined ? toMoney(body.premium) : existing.premium,
+      commission: body.commission !== undefined ? toMoney(body.commission) : existing.commission,
+      probability: body.probability !== undefined ? toPercent(body.probability, existing.probability) : existing.probability,
+      expectedCloseDate: nextCloseDate,
+      clientName: body.clientName !== undefined && String(body.clientName).trim() ? String(body.clientName).trim() : existing.clientName,
+      clientPhone: body.clientPhone !== undefined ? (body.clientPhone || null) : existing.clientPhone,
     },
   });
   return NextResponse.json(deal);

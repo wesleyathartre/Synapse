@@ -141,7 +141,7 @@ export default function PlataformaPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error || 'Não foi possível criar a corretora.');
+        setError(data.error || 'Não foi possível criar a empresa.');
         return;
       }
       setShowForm(false);
@@ -196,15 +196,15 @@ export default function PlataformaPage() {
           <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
             <Building2 className="text-brand-600" /> Plataforma
           </h1>
-          <p className="text-sm text-slate-500 mt-1">Gerencie as corretoras assinantes do Synapse CRM.</p>
+          <p className="text-sm text-slate-500 mt-1">Gerencie as empresas assinantes do Synapse CRM.</p>
         </div>
         <Button onClick={openNew}>
-          <Plus size={16} /> Nova corretora
+          <Plus size={16} /> Nova empresa
         </Button>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <StatCard label="Corretoras" value={stats.total} icon={<Building2 size={18} />} />
+        <StatCard label="Empresas" value={stats.total} icon={<Building2 size={18} />} />
         <StatCard label="Ativas" value={stats.active} accent="emerald" icon={<PlayCircle size={18} />} />
         <StatCard label="Em trial" value={stats.trial} accent="amber" icon={<Sparkles size={18} />} />
         <StatCard label="MRR (ativas)" value={`R$ ${stats.mrr.toLocaleString('pt-BR')}`} accent="violet" icon={<Users size={18} />} />
@@ -225,7 +225,7 @@ export default function PlataformaPage() {
             <Loader2 className="animate-spin" />
           </div>
         ) : orgs.length === 0 ? (
-          <Empty>Nenhuma corretora ainda. Crie a primeira.</Empty>
+          <Empty>Nenhuma empresa ainda. Crie a primeira.</Empty>
         ) : (
           <div className="overflow-x-auto">
             <div className="flex items-center gap-2 flex-wrap p-3 border-b border-slate-100">
@@ -246,7 +246,7 @@ export default function PlataformaPage() {
               </Select>
             </div>
             {visibleOrgs.length === 0 ? (
-              <Empty>Nenhuma corretora encontrada com esse filtro.</Empty>
+              <Empty>Nenhuma empresa encontrada com esse filtro.</Empty>
             ) : (
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
@@ -363,14 +363,14 @@ export default function PlataformaPage() {
           </div>
 
           <div className="pt-2 border-t border-slate-100">
-            <p className="text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Administrador da corretora</p>
+            <p className="text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Administrador da empresa</p>
             <div className="space-y-3">
               <Field label="Nome do admin">
                 <Input value={form.adminName} onChange={(e) => setForm({ ...form, adminName: e.target.value })} placeholder="Nome completo" />
               </Field>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="E-mail (login)">
-                  <Input type="email" value={form.adminEmail} onChange={(e) => setForm({ ...form, adminEmail: e.target.value })} placeholder="admin@corretora.com" />
+                  <Input type="email" value={form.adminEmail} onChange={(e) => setForm({ ...form, adminEmail: e.target.value })} placeholder="admin@empresa.com" />
                 </Field>
                 <Field label="Senha inicial">
                   <Input type="text" value={form.adminPassword} onChange={(e) => setForm({ ...form, adminPassword: e.target.value })} placeholder="mín. 6 caracteres" />
@@ -387,7 +387,7 @@ export default function PlataformaPage() {
             </Button>
             <Button type="submit" disabled={saving}>
               {saving ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
-              Criar corretora
+              Criar empresa
             </Button>
           </div>
         </form>

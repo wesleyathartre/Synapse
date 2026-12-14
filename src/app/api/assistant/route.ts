@@ -3,6 +3,9 @@ import { ownerScope } from '@/lib/scope';
 import { answerQuestion } from '@/lib/assistant';
 import { rateLimit } from '@/lib/rate-limit';
 
+export const dynamic = 'force-dynamic';
+export const maxDuration = 30;
+
 // POST /api/assistant — responde perguntas consultando a base do usuário logado.
 export async function POST(req: NextRequest) {
   const { user, where } = await ownerScope();

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ownerScope } from '@/lib/scope';
 import { ACTIVE_POLICY_STATUSES, todayBounds, isBoletoOverdue } from '@/lib/domain-rules';
+import { normalizeSegment } from '@/lib/segment';
 
 export async function GET() {
   const { user, where } = await ownerScope();
@@ -14,7 +15,7 @@ export async function GET() {
   // Carteira ativa (apólices vigentes) — critério único compartilhado com Dashboard e Assistente
   const activeStatus = { in: [...ACTIVE_POLICY_STATUSES] };
 
-  const [carteira, mesAtual, policies, allBoletos] = await Promise.all([
+  const [carteira, mesAtual, policies, allBoletos, org] = await Promise.all([
     // Totais da carteira ativa
     prisma.policy.aggregate({
       where: { ...where, status: activeStatus },
@@ -36,12 +37,16 @@ export async function GET() {
       where: { ...where, status: { in: ['PAGO', 'PENDENTE', 'VENCIDO'] } },
       select: { status: true, dueDate: true, amount: true },
     }),
+    prisma.organization.findUnique({ where: { id: user.orgId }, select: { segment: true } }),
   ]);
 
-  // Agrupa por seguradora
+  const isSeguros = normalizeSegment(org?.segment) === 'SEGUROS';
+  const fallbackSupplier = isSeguros ? 'Sem seguradora' : 'Sem fornecedor';
+
+  // Agrupa por seguradora / fornecedor
   const insurerMap = new Map<string, { insurer: string; premium: number; commission: number; count: number }>();
   for (const p of policies) {
-    const key = p.insurer || 'Sem seguradora';
+    const key = p.insurer?.trim() || fallbackSupplier;
     const cur = insurerMap.get(key) || { insurer: key, premium: 0, commission: 0, count: 0 };
     cur.premium += p.premium || 0;
     cur.commission += p.commission || 0;
@@ -50,7 +55,7 @@ export async function GET() {
   }
   const byInsurer = Array.from(insurerMap.values())
     .map((x) => ({ ...x, premium: Math.round(x.premium), commission: Math.round(x.commission) }))
-    .sort((a, b) => b.commission - a.commission);
+    .sort((a, b) => (isSeguros ? b.commission - a.commission : b.premium - a.premium));
 
   // Agrupa por mês (últimos 6 meses)
   const months: { key: string; mes: string; comissao: number; premio: number }[] = [];

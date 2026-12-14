@@ -10,7 +10,7 @@
 
 import { prisma } from '@/lib/prisma';
 import { chat, llmConfigured } from '@/lib/llm';
-import { ACTIVE_POLICY_STATUSES, todayBounds } from '@/lib/domain-rules';
+import { ACTIVE_POLICY_STATUSES, isBoletoOverdue, todayBounds } from '@/lib/domain-rules';
 import { normalizeSegment, type SegmentCode } from '@/lib/segment';
 
 type Scope = { orgId?: string; ownerId?: string };
@@ -27,93 +27,116 @@ function daysFromNow(days: number): Date {
 interface Context {
   text: string;        // pacote de dados para a IA
   overview: string;    // resumo determinístico (fallback sem IA)
+  segment: SegmentCode;
 }
 
 export async function buildContext(where: Scope, explicitSegment?: SegmentCode, orgId?: string): Promise<Context> {
   const targetOrgId = orgId || where.orgId;
-  let segment: SegmentCode = explicitSegment || 'SEGUROS';
-  if (!explicitSegment && targetOrgId) {
-    const org = await prisma.organization.findUnique({ where: { id: targetOrgId }, select: { segment: true } });
-    segment = normalizeSegment(org?.segment);
-  }
-  const isSeguros = segment === 'SEGUROS';
-
   const now = new Date();
   const { startOfToday } = todayBounds(now);
   const in7 = daysFromNow(7);
   const in30 = daysFromNow(30);
   const activeStatus = { in: [...ACTIVE_POLICY_STATUSES] };
 
-  const [
-    leadsTotal,
-    leadsByStatus,
-    leadsByTemp,
-    hotLeads,
-    clientsTotal,
-    policiesActive,
-    premiumAgg,
-    expiringPolicies,
-    boletosPendCount,
-    boletosPendSum,
-    overdueCount,
-    overdueSum,
-    dueThisWeek,
-    dealsOpen,
-    dealsByStage,
-    dealsValueAgg,
-    pendingTasks,
-    overdueTasks,
-  ] = await Promise.all([
-    prisma.lead.count({ where }),
-    prisma.lead.groupBy({ by: ['status'], where, _count: { _all: true } }),
-    prisma.lead.groupBy({ by: ['temp'], where, _count: { _all: true } }),
+  // Consolida em poucas consultas leves para evitar esgotamento de conexões em serverless.
+  const [orgRow, leads, clientsTotal, activePolicies, openBoletos, openDeals, openTasks] = await Promise.all([
+    !explicitSegment && targetOrgId
+      ? prisma.organization.findUnique({ where: { id: targetOrgId }, select: { segment: true } })
+      : Promise.resolve(null),
     prisma.lead.findMany({
-      where: { ...where, temp: 'QUENTE' },
-      select: { name: true, phone: true, interest: true, sdrScore: true, status: true },
+      where,
+      select: { name: true, phone: true, interest: true, sdrScore: true, status: true, temp: true },
       orderBy: { createdAt: 'desc' },
-      take: 10,
     }),
     prisma.client.count({ where }),
-    prisma.policy.count({ where: { ...where, status: activeStatus } }),
-    prisma.policy.aggregate({ where: { ...where, status: activeStatus }, _sum: { premium: true, commission: true } }),
     prisma.policy.findMany({
-      where: { ...where, endDate: { lte: in30, gte: startOfToday }, status: { in: ['ATIVA', 'A_VENCER'] } },
-      select: { number: true, clientName: true, product: true, endDate: true, premium: true },
+      where: { ...where, status: activeStatus },
+      select: { number: true, clientName: true, product: true, endDate: true, premium: true, commission: true, status: true },
       orderBy: { endDate: 'asc' },
-      take: 10,
-    }),
-    prisma.boleto.count({ where: { ...where, status: 'PENDENTE', dueDate: { gte: startOfToday } } }),
-    prisma.boleto.aggregate({ where: { ...where, status: 'PENDENTE', dueDate: { gte: startOfToday } }, _sum: { amount: true } }),
-    prisma.boleto.count({
-      where: {
-        ...where,
-        OR: [{ status: 'VENCIDO' }, { status: 'PENDENTE', dueDate: { lt: startOfToday } }],
-      },
-    }),
-    prisma.boleto.aggregate({
-      where: {
-        ...where,
-        OR: [{ status: 'VENCIDO' }, { status: 'PENDENTE', dueDate: { lt: startOfToday } }],
-      },
-      _sum: { amount: true },
     }),
     prisma.boleto.findMany({
-      where: { ...where, status: 'PENDENTE', dueDate: { gte: startOfToday, lte: in7 } },
-      select: { clientName: true, description: true, amount: true, dueDate: true },
+      where: { ...where, status: { in: ['PENDENTE', 'VENCIDO'] } },
+      select: { clientName: true, description: true, amount: true, dueDate: true, status: true },
       orderBy: { dueDate: 'asc' },
-      take: 15,
     }),
-    prisma.deal.count({ where: { ...where, status: 'OPEN' } }),
-    prisma.deal.groupBy({ by: ['stage'], where: { ...where, status: 'OPEN' }, _count: { _all: true } }),
-    prisma.deal.aggregate({ where: { ...where, status: 'OPEN' }, _sum: { value: true, premium: true, commission: true } }),
-    prisma.activity.count({ where: { ...where, done: false } }),
-    prisma.activity.count({ where: { ...where, done: false, dueDate: { lt: now } } }),
+    prisma.deal.findMany({
+      where: { ...where, status: 'OPEN' },
+      select: { stage: true, value: true, premium: true, commission: true },
+    }),
+    prisma.activity.findMany({
+      where: { ...where, done: false },
+      select: { dueDate: true },
+    }),
   ]);
 
+  const segment: SegmentCode = explicitSegment || normalizeSegment(orgRow?.segment);
+  const isSeguros = segment === 'SEGUROS';
+
+  const leadsTotal = leads.length;
+  const statusMap = new Map<string, number>();
+  const tempMap = new Map<string, number>();
+  const hotLeads: typeof leads = [];
+  for (const l of leads) {
+    statusMap.set(l.status, (statusMap.get(l.status) || 0) + 1);
+    tempMap.set(l.temp, (tempMap.get(l.temp) || 0) + 1);
+    if (l.temp === 'QUENTE' && hotLeads.length < 10) hotLeads.push(l);
+  }
+
+  const policiesActive = activePolicies.length;
+  let totalPremium = 0;
+  let totalCommission = 0;
+  const expiringPolicies: typeof activePolicies = [];
+  for (const p of activePolicies) {
+    totalPremium += p.premium || 0;
+    totalCommission += p.commission || 0;
+    if (
+      expiringPolicies.length < 10 &&
+      (p.status === 'ATIVA' || p.status === 'A_VENCER') &&
+      p.endDate >= startOfToday &&
+      p.endDate <= in30
+    ) {
+      expiringPolicies.push(p);
+    }
+  }
+
+  let boletosPendCount = 0;
+  let boletosPendSum = 0;
+  let overdueCount = 0;
+  let overdueSum = 0;
+  const dueThisWeek: typeof openBoletos = [];
+  for (const b of openBoletos) {
+    const amt = b.amount || 0;
+    if (isBoletoOverdue(b, startOfToday)) {
+      overdueCount += 1;
+      overdueSum += amt;
+    } else {
+      boletosPendCount += 1;
+      boletosPendSum += amt;
+      if (b.status === 'PENDENTE' && b.dueDate >= startOfToday && b.dueDate <= in7 && dueThisWeek.length < 15) {
+        dueThisWeek.push(b);
+      }
+    }
+  }
+
+  const dealsOpen = openDeals.length;
+  const stageMap = new Map<string, number>();
+  let dealsValueSum = 0;
+  let dealsPremiumSum = 0;
+  let dealsCommissionSum = 0;
+  for (const d of openDeals) {
+    stageMap.set(d.stage, (stageMap.get(d.stage) || 0) + 1);
+    dealsValueSum += d.value || 0;
+    dealsPremiumSum += d.premium || 0;
+    dealsCommissionSum += d.commission || 0;
+  }
+
+  const pendingTasks = openTasks.length;
+  const overdueTasks = openTasks.filter((t) => t.dueDate < now).length;
+
   const fmtDate = (d: Date) => new Date(d).toLocaleDateString('pt-BR');
-  const byStatus = leadsByStatus.map((s) => `${s.status}: ${s._count._all}`).join(', ');
-  const byTemp = leadsByTemp.map((s) => `${s.temp}: ${s._count._all}`).join(', ');
-  const byStage = dealsByStage.map((s) => `${s.stage}: ${s._count._all}`).join(', ');
+  const byStatus = Array.from(statusMap.entries()).map(([k, v]) => `${k}: ${v}`).join(', ');
+  const byTemp = Array.from(tempMap.entries()).map(([k, v]) => `${k}: ${v}`).join(', ');
+  const byStage = Array.from(stageMap.entries()).map(([k, v]) => `${k}: ${v}`).join(', ');
 
   const lines: string[] = [];
   lines.push(`DATA DE HOJE: ${fmtDate(now)}`);
@@ -133,8 +156,8 @@ export async function buildContext(where: Scope, explicitSegment?: SegmentCode, 
     lines.push('== CLIENTES & APÓLICES ==');
     lines.push(`Total de clientes: ${clientsTotal}`);
     lines.push(`Apólices ativas: ${policiesActive}`);
-    lines.push(`Prêmio somado (ativas): ${brl(premiumAgg._sum.premium || 0)}`);
-    lines.push(`Comissão somada (ativas): ${brl(premiumAgg._sum.commission || 0)}`);
+    lines.push(`Prêmio somado (ativas): ${brl(totalPremium)}`);
+    lines.push(`Comissão somada (ativas): ${brl(totalCommission)}`);
     if (expiringPolicies.length) {
       lines.push('Apólices vencendo em até 30 dias (nº | cliente | produto | vencimento | prêmio):');
       expiringPolicies.forEach((p) =>
@@ -145,7 +168,7 @@ export async function buildContext(where: Scope, explicitSegment?: SegmentCode, 
     lines.push('== CLIENTES & PEDIDOS ==');
     lines.push(`Total de clientes: ${clientsTotal}`);
     lines.push(`Pedidos ativos: ${policiesActive}`);
-    lines.push(`Valor vendido somado (ativos): ${brl(premiumAgg._sum.premium || 0)}`);
+    lines.push(`Valor vendido somado (ativos): ${brl(totalPremium)}`);
     if (expiringPolicies.length) {
       lines.push('Pedidos com recompra prevista em até 30 dias (nº | cliente | produto | data | valor):');
       expiringPolicies.forEach((p) =>
@@ -155,10 +178,10 @@ export async function buildContext(where: Scope, explicitSegment?: SegmentCode, 
   }
   lines.push('');
   lines.push('== BOLETOS ==');
-  lines.push(`Pendentes: ${boletosPendCount} (${brl(boletosPendSum._sum.amount || 0)})`);
-  lines.push(`Vencidos: ${overdueCount} (${brl(overdueSum._sum.amount || 0)})`);
+  lines.push(`Pendentes: ${boletosPendCount} (${brl(boletosPendSum)})`);
+  lines.push(`Vencidos: ${overdueCount} (${brl(overdueSum)})`);
   if (!isSeguros) {
-    lines.push(`Total a receber (em aberto): ${brl((boletosPendSum._sum.amount || 0) + (overdueSum._sum.amount || 0))}`);
+    lines.push(`Total a receber (em aberto): ${brl(boletosPendSum + overdueSum)}`);
   }
   if (dueThisWeek.length) {
     lines.push('Vencendo nos próximos 7 dias (cliente | descrição | valor | vencimento):');
@@ -171,11 +194,11 @@ export async function buildContext(where: Scope, explicitSegment?: SegmentCode, 
   lines.push(`Oportunidades abertas: ${dealsOpen}`);
   lines.push(`Por etapa: ${byStage || '—'}`);
   if (isSeguros) {
-    lines.push(`Valor segurado em aberto: ${brl(dealsValueAgg._sum.value || 0)}`);
-    lines.push(`Prêmio em aberto: ${brl(dealsValueAgg._sum.premium || 0)}`);
-    lines.push(`Comissão potencial: ${brl(dealsValueAgg._sum.commission || 0)}`);
+    lines.push(`Valor segurado em aberto: ${brl(dealsValueSum)}`);
+    lines.push(`Prêmio em aberto: ${brl(dealsPremiumSum)}`);
+    lines.push(`Comissão potencial: ${brl(dealsCommissionSum)}`);
   } else {
-    lines.push(`Valor em aberto no funil: ${brl(dealsValueAgg._sum.premium || 0)}`);
+    lines.push(`Valor em aberto no funil: ${brl(dealsPremiumSum)}`);
   }
   lines.push('');
   lines.push('== TAREFAS ==');
@@ -187,23 +210,23 @@ export async function buildContext(where: Scope, explicitSegment?: SegmentCode, 
     ? [
         `📊 Resumo da sua base (${fmtDate(now)}):`,
         `• ${leadsTotal} leads (${byTemp || '—'})`,
-        `• ${clientsTotal} clientes · ${policiesActive} apólices ativas · prêmio ${brl(premiumAgg._sum.premium || 0)}`,
-        `• Boletos: ${boletosPendCount} pendentes (${brl(boletosPendSum._sum.amount || 0)}), ${overdueCount} vencidos`,
+        `• ${clientsTotal} clientes · ${policiesActive} apólices ativas · prêmio ${brl(totalPremium)}`,
+        `• Boletos: ${boletosPendCount} pendentes (${brl(boletosPendSum)}), ${overdueCount} vencidos`,
         `• ${dueThisWeek.length} boleto(s) vencendo em 7 dias · ${expiringPolicies.length} apólice(s) a renovar em 30 dias`,
-        `• Funil: ${dealsOpen} oportunidades abertas · comissão potencial ${brl(dealsValueAgg._sum.commission || 0)}`,
+        `• Funil: ${dealsOpen} oportunidades abertas · comissão potencial ${brl(dealsCommissionSum)}`,
         `• Tarefas: ${pendingTasks} pendentes (${overdueTasks} atrasadas)`,
       ].join('\n')
     : [
         `📊 Resumo da sua base (${fmtDate(now)}):`,
         `• ${leadsTotal} leads (${byTemp || '—'})`,
-        `• ${clientsTotal} clientes · ${policiesActive} pedidos ativos · valor vendido ${brl(premiumAgg._sum.premium || 0)}`,
-        `• Boletos: ${boletosPendCount} pendentes (${brl(boletosPendSum._sum.amount || 0)}), ${overdueCount} vencidos`,
+        `• ${clientsTotal} clientes · ${policiesActive} pedidos ativos · valor vendido ${brl(totalPremium)}`,
+        `• Boletos: ${boletosPendCount} pendentes (${brl(boletosPendSum)}), ${overdueCount} vencidos`,
         `• ${dueThisWeek.length} boleto(s) vencendo em 7 dias · ${expiringPolicies.length} pedido(s) com recompra em 30 dias`,
-        `• Funil: ${dealsOpen} oportunidades abertas · valor em aberto ${brl(dealsValueAgg._sum.premium || 0)}`,
+        `• Funil: ${dealsOpen} oportunidades abertas · valor em aberto ${brl(dealsPremiumSum)}`,
         `• Tarefas: ${pendingTasks} pendentes (${overdueTasks} atrasadas)`,
       ].join('\n');
 
-  return { text, overview };
+  return { text, overview, segment };
 }
 
 function getSystemPrompt(isSeguros: boolean): string {
@@ -225,17 +248,18 @@ export interface AssistantAnswer {
 }
 
 export async function answerQuestion(question: string, where: Scope, orgId?: string): Promise<AssistantAnswer> {
-  const targetOrgId = orgId || where.orgId;
-  let segment: SegmentCode = 'SEGUROS';
-  if (targetOrgId) {
-    const org = await prisma.organization.findUnique({ where: { id: targetOrgId }, select: { segment: true } });
-    segment = normalizeSegment(org?.segment);
-  }
-  const { text, overview } = await buildContext(where, segment, targetOrgId);
+  const { text, overview, segment } = await buildContext(where, undefined, orgId);
 
   if (llmConfigured()) {
-    const result = await chat(getSystemPrompt(segment === 'SEGUROS'), `PERGUNTA DO USUÁRIO: ${question}\n\nDADOS ATUAIS DA BASE:\n${text}`);
-    if (result) return { answer: result.text, usedAI: true };
+    try {
+      const result = await chat(
+        getSystemPrompt(segment === 'SEGUROS'),
+        `PERGUNTA DO USUÁRIO: ${question}\n\nDADOS ATUAIS DA BASE:\n${text}`,
+      );
+      if (result) return { answer: result.text, usedAI: true };
+    } catch (err) {
+      console.error('[assistant:llm]', err);
+    }
   }
 
   // Fallback determinístico (sem IA): entrega o resumo real da base.

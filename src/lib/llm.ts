@@ -18,7 +18,8 @@ export function llmConfigured(): boolean {
   return !!(process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY || process.env.GROQ_API_KEY);
 }
 
-const LLM_TIMEOUT_MS = 8000;
+const LLM_TIMEOUT_MS = 3800;
+const TOTAL_CHAT_BUDGET_MS = 6800;
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = LLM_TIMEOUT_MS): Promise<Response> {
   const ctrl = new AbortController();
@@ -38,6 +39,7 @@ async function chatOpenAiCompat(
   model: string,
   system: string,
   user: string,
+  timeoutMs = LLM_TIMEOUT_MS,
 ): Promise<LlmResult | null> {
   try {
     const res = await fetchWithTimeout(url, {
@@ -52,7 +54,7 @@ async function chatOpenAiCompat(
           { role: 'user', content: user },
         ],
       }),
-    });
+    }, timeoutMs);
     if (!res.ok) {
       console.error(`[llm:${provider}] falha`, res.status, await res.text().catch(() => ''));
       return null;
@@ -66,7 +68,12 @@ async function chatOpenAiCompat(
   }
 }
 
-async function chatAnthropic(key: string, system: string, user: string): Promise<LlmResult | null> {
+async function chatAnthropic(
+  key: string,
+  system: string,
+  user: string,
+  timeoutMs = LLM_TIMEOUT_MS,
+): Promise<LlmResult | null> {
   try {
     const model = process.env.ANTHROPIC_MODEL || 'claude-3-5-haiku-20241022';
     const res = await fetchWithTimeout('https://api.anthropic.com/v1/messages', {
@@ -83,7 +90,7 @@ async function chatAnthropic(key: string, system: string, user: string): Promise
         system,
         messages: [{ role: 'user', content: user }],
       }),
-    });
+    }, timeoutMs);
     if (!res.ok) {
       console.error('[llm:anthropic] falha', res.status, await res.text().catch(() => ''));
       return null;
@@ -97,17 +104,19 @@ async function chatAnthropic(key: string, system: string, user: string): Promise
   }
 }
 
-// Tenta os provedores configurados em ordem; se um falhar, cai no próximo.
+// Tenta os provedores configurados dentro de um orçamento de tempo seguro (evita 504 na Vercel).
 export async function chat(system: string, user: string): Promise<LlmResult | null> {
   const anthropicKey = process.env.ANTHROPIC_API_KEY;
   const openaiKey = process.env.OPENAI_API_KEY;
   const groqKey = process.env.GROQ_API_KEY;
+  const deadline = Date.now() + TOTAL_CHAT_BUDGET_MS;
+  const remaining = () => Math.max(0, Math.min(LLM_TIMEOUT_MS, deadline - Date.now()));
 
-  if (anthropicKey) {
-    const r = await chatAnthropic(anthropicKey, system, user);
+  if (anthropicKey && remaining() > 800) {
+    const r = await chatAnthropic(anthropicKey, system, user, remaining());
     if (r) return r;
   }
-  if (openaiKey) {
+  if (openaiKey && remaining() > 800) {
     const r = await chatOpenAiCompat(
       'openai',
       'https://api.openai.com/v1/chat/completions',
@@ -115,17 +124,19 @@ export async function chat(system: string, user: string): Promise<LlmResult | nu
       process.env.OPENAI_MODEL || 'gpt-4o-mini',
       system,
       user,
+      remaining(),
     );
     if (r) return r;
   }
-  if (groqKey) {
+  if (groqKey && remaining() > 800) {
     const r = await chatOpenAiCompat(
       'groq',
       'https://api.groq.com/openai/v1/chat/completions',
       groqKey,
-      process.env.GROQ_MODEL || 'openai/gpt-oss-20b',
+      process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
       system,
       user,
+      remaining(),
     );
     if (r) return r;
   }

@@ -13,7 +13,7 @@ import {
   Empty,
 } from '@/components/ui';
 import { PLAN_CODES, PLANS, type PlanDef } from '@/lib/plans';
-import { SEGMENT_OPTIONS, normalizeSegment } from '@/lib/segment';
+import { SEGMENT_OPTIONS, getSegmentLabels, normalizeSegment } from '@/lib/segment';
 import { formatDate } from '@/lib/format';
 import {
   Loader2,
@@ -77,7 +77,7 @@ const ACTION_LABEL: Record<string, string> = {
   PASSWORD_CHANGE: 'Troca de senha',
   DATA_EXPORT: 'Exportação de dados',
   ACCOUNT_DELETE: 'Conta excluída',
-  PLATFORM_UPDATE_ORG: 'Corretora editada',
+  PLATFORM_UPDATE_ORG: 'Empresa editada',
   PLATFORM_CREATE_USER: 'Usuário criado',
   PLATFORM_UPDATE_USER: 'Usuário editado',
   PLATFORM_IMPERSONATE_START: 'Acesso pela plataforma',
@@ -130,7 +130,7 @@ export function OrgDetailsModal({
       const res = await fetch(`/api/platform/orgs/${orgId}`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error || 'Erro ao carregar a corretora.');
+        setError(data.error || 'Erro ao carregar a empresa.');
         return;
       }
       setOrg(data.org);
@@ -250,6 +250,7 @@ export function OrgDetailsModal({
 
   const seatsUsed = org?._count.users ?? 0;
   const seatsFull = org ? seatsUsed >= org.seatLimit : false;
+  const segLabels = getSegmentLabels(org?.segment);
 
   const impersonate = async () => {
     setImpersonating(true);
@@ -258,14 +259,14 @@ export function OrgDetailsModal({
       const res = await fetch(`/api/platform/orgs/${orgId}/impersonate`, { method: 'POST' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error || 'Não foi possível acessar como esta corretora.');
+        setError(data.error || 'Não foi possível acessar como esta empresa.');
         setImpersonating(false);
         return;
       }
-      // Recarrega o app inteiro já como a corretora.
+      // Recarrega o app inteiro já como a empresa selecionada.
       window.location.href = '/';
     } catch {
-      setError('Não foi possível acessar como esta corretora.');
+      setError('Não foi possível acessar como esta empresa.');
       setImpersonating(false);
     }
   };
@@ -274,7 +275,7 @@ export function OrgDetailsModal({
     <Modal
       open
       onClose={onClose}
-      title={org ? org.name : 'Corretora'}
+      title={org ? org.name : 'Empresa'}
       icon={<Building2 size={18} />}
       maxWidth="max-w-3xl"
     >
@@ -283,7 +284,7 @@ export function OrgDetailsModal({
           <Loader2 size={24} className="animate-spin" />
         </div>
       ) : !org ? (
-        <Empty>{error || 'Não foi possível carregar a corretora.'}</Empty>
+        <Empty>{error || 'Não foi possível carregar a empresa.'}</Empty>
       ) : (
         <div className="space-y-6">
           {error && <p className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">{error}</p>}
@@ -295,7 +296,7 @@ export function OrgDetailsModal({
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <StatCard label="Leads" value={metrics?.leads ?? 0} icon={<Users size={18} />} accent="brand" />
             <StatCard label="Clientes" value={metrics?.clients ?? 0} icon={<UserRound size={18} />} accent="emerald" />
-            <StatCard label="Apólices" value={metrics?.policies ?? 0} icon={<FileText size={18} />} accent="violet" />
+            <StatCard label={segLabels.itemPlural} value={metrics?.policies ?? 0} icon={<FileText size={18} />} accent="violet" />
             <StatCard
               label="Último acesso"
               value={metrics?.lastLoginAt ? formatDate(metrics.lastLoginAt) : '—'}
@@ -304,10 +305,10 @@ export function OrgDetailsModal({
             />
           </div>
 
-          {/* Ação de plataforma: acessar como a corretora */}
+          {/* Ação de plataforma: acessar como a empresa */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-4 py-3">
             <p className="text-xs text-slate-500">
-              Acesse o sistema como esta corretora para dar suporte. Uma faixa ficará visível e você
+              Acesse o sistema como esta empresa para dar suporte. Uma faixa ficará visível e você
               pode voltar quando quiser.
             </p>
             <Button
@@ -321,13 +322,13 @@ export function OrgDetailsModal({
               ) : (
                 <LogIn size={14} />
               )}
-              Entrar como esta corretora
+              Entrar como esta empresa
             </Button>
           </div>
 
-          {/* Dados da corretora */}
+          {/* Dados da empresa */}
           <div className="space-y-3">
-            <h4 className="text-sm font-bold text-slate-700">Dados da corretora</h4>
+            <h4 className="text-sm font-bold text-slate-700">Dados da empresa</h4>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <Field label="Nome">
                 <Input value={name} onChange={(e) => setName(e.target.value)} />
@@ -450,7 +451,7 @@ export function OrgDetailsModal({
                 </Field>
                 <Field label="Papel">
                   <Select value={nu.role} onChange={(e) => setNu({ ...nu, role: e.target.value })}>
-                    <option value="CORRETOR">Corretor</option>
+                    <option value="CORRETOR">{segLabels.sellerSingular}</option>
                     <option value="ADMIN">Administrador</option>
                   </Select>
                 </Field>
@@ -477,10 +478,13 @@ export function OrgDetailsModal({
 
             <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
               {org.users.length === 0 ? (
-                <Empty>Nenhum usuário nesta corretora.</Empty>
+                <Empty>Nenhum usuário nesta empresa.</Empty>
               ) : (
                 org.users.map((u) => {
-                  const meta = ROLE_META[u.role] || ROLE_META.CORRETOR;
+                  const meta =
+                    u.role === 'CORRETOR'
+                      ? { label: segLabels.sellerSingular, color: 'sky' }
+                      : ROLE_META[u.role] || { label: segLabels.sellerSingular, color: 'sky' };
                   const busy = busyUser === u.id;
                   const isOwner = u.role === 'OWNER';
                   return (
@@ -504,7 +508,7 @@ export function OrgDetailsModal({
                             onChange={(e) => userAction(u.id, { role: e.target.value }, null)}
                             className="!w-auto !py-1 !px-2 !text-xs"
                           >
-                            <option value="CORRETOR">Corretor</option>
+                            <option value="CORRETOR">{segLabels.sellerSingular}</option>
                             <option value="ADMIN">Administrador</option>
                           </Select>
                           <Button

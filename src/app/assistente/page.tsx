@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import { Card, Button, Badge } from '@/components/ui';
 import { Sparkles, Send, Loader2, User2 } from 'lucide-react';
-import { useSegment } from '@/contexts/AuthContext';
+import { useAuth, useSegment } from '@/contexts/AuthContext';
 
 interface Msg {
   role: 'user' | 'assistant';
@@ -28,8 +28,13 @@ const SUGGESTIONS_INDUSTRIA = [
 ];
 
 export default function AssistentePage() {
+  const { loading: authLoading } = useAuth();
   const labels = useSegment();
-  const SUGGESTIONS = labels.code === 'SEGUROS' ? SUGGESTIONS_SEGUROS : SUGGESTIONS_INDUSTRIA;
+  const SUGGESTIONS = authLoading
+    ? []
+    : labels.code === 'SEGUROS'
+      ? SUGGESTIONS_SEGUROS
+      : SUGGESTIONS_INDUSTRIA;
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -42,7 +47,7 @@ export default function AssistentePage() {
     setMessages((m) => [...m, { role: 'user', content: q }]);
     setLoading(true);
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 18_000);
+    const timer = setTimeout(() => ctrl.abort(), 25_000);
     try {
       const res = await fetch('/api/assistant', {
         method: 'POST',

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Plus, GripVertical, Phone, Loader2, Trophy, CheckCircle2, AlertCircle, Trash2 } from 'lucide-react';
+import { Plus, GripVertical, Phone, Loader2, Trophy, CheckCircle2, AlertCircle, Trash2, Pencil } from 'lucide-react';
 import { Modal, Field, Input, Select, Button, Badge } from '@/components/ui';
 import { money, moneyShort, formatDate, cx } from '@/lib/format';
 import { STAGES } from '@/lib/constants';
@@ -34,6 +34,7 @@ const emptyForm = (defaultProduct = 'AUTO') => ({
   clientId: '',
   clientName: '',
   clientPhone: '',
+  title: '',
   product: defaultProduct,
   stage: 'NOVO',
   premium: '',
@@ -75,6 +76,7 @@ export default function FunilPage() {
   const [insurers, setInsurers] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const [editingDeal, setEditingDeal] = useState<Deal | null>(null);
   const [form, setForm] = useState(() => emptyForm(defaultProductCode));
   const [saving, setSaving] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -180,17 +182,47 @@ export default function FunilPage() {
     }
   };
 
+  const openCreateDeal = () => {
+    setEditingDeal(null);
+    setForm(emptyForm(defaultProductCode));
+    setShowForm(true);
+  };
+
+  const openEditDeal = (deal: Deal) => {
+    setEditingDeal(deal);
+    setForm({
+      clientId: deal.clientId || '',
+      clientName: deal.clientName || '',
+      clientPhone: deal.clientPhone || '',
+      title: deal.title || '',
+      product: deal.product || defaultProductCode,
+      stage: deal.stage || 'NOVO',
+      premium: deal.premium ? String(deal.premium) : '',
+      value: deal.value ? String(deal.value) : '',
+      commission: deal.commission ? String(deal.commission) : '',
+      probability: String(deal.probability ?? 50),
+      expectedCloseDate: deal.expectedCloseDate ? deal.expectedCloseDate.slice(0, 10) : '',
+    });
+    setShowForm(true);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     try {
-      const res = await fetch('/api/deals', {
-        method: 'POST',
+      const payload = {
+        ...form,
+        value: isSeguros ? form.value : form.premium,
+        commission: isSeguros ? form.commission : 0,
+      };
+      const res = await fetch(editingDeal ? `/api/deals/${editingDeal.id}` : '/api/deals', {
+        method: editingDeal ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
         setShowForm(false);
+        setEditingDeal(null);
         setForm(emptyForm(defaultProductCode));
         load();
       } else {
@@ -240,7 +272,7 @@ export default function FunilPage() {
               : `${openDeals.length} em andamento · ${wonDeals.length} ganhas · ${money(totalPipeline)} em pipeline`}
           </p>
         </div>
-        <Button onClick={() => { setForm(emptyForm(defaultProductCode)); setShowForm(true); }}>
+        <Button onClick={openCreateDeal}>
           <Plus size={18} /> Nova oportunidade
         </Button>
       </div>
@@ -339,6 +371,14 @@ export default function FunilPage() {
                               <div className="flex items-center gap-1 shrink-0">
                                 <button
                                   type="button"
+                                  title="Editar valor e dados"
+                                  onClick={(e) => { e.stopPropagation(); openEditDeal(deal); }}
+                                  className="text-slate-300 hover:text-brand-600 transition-colors"
+                                >
+                                  <Pencil size={13} />
+                                </button>
+                                <button
+                                  type="button"
                                   title={labels.winActionTitle}
                                   onClick={(e) => { e.stopPropagation(); openWin(deal); }}
                                   className="text-slate-300 hover:text-emerald-600 transition-colors"
@@ -364,7 +404,19 @@ export default function FunilPage() {
                             </p>
                           )}
                           <div className="flex items-center justify-between mt-2.5">
-                            <span className="text-sm font-bold text-emerald-600">{money(deal.premium)}</span>
+                            {isWon ? (
+                              <span className="text-sm font-bold text-emerald-600">{money(deal.premium)}</span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); openEditDeal(deal); }}
+                                title="Clique para editar o valor"
+                                className="inline-flex items-center gap-1 text-sm font-bold text-emerald-600 hover:text-emerald-700 hover:underline"
+                              >
+                                {money(deal.premium)}
+                                <Pencil size={11} className="text-slate-400" />
+                              </button>
+                            )}
                             <Badge color="slate">{deal.probability}%</Badge>
                           </div>
                           {deal.expectedCloseDate && (
@@ -388,26 +440,42 @@ export default function FunilPage() {
         </div>
       )}
 
-      {/* Modal nova oportunidade */}
-      <Modal open={showForm} onClose={() => setShowForm(false)} title="Nova oportunidade" icon={<Plus size={18} className="text-brand-600" />}>
+      {/* Modal nova / editar oportunidade */}
+      <Modal
+        open={showForm}
+        onClose={() => { setShowForm(false); setEditingDeal(null); }}
+        title={editingDeal ? 'Editar oportunidade' : 'Nova oportunidade'}
+        icon={editingDeal ? <Pencil size={18} className="text-brand-600" /> : <Plus size={18} className="text-brand-600" />}
+      >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field label="Cliente *">
-              <Select
-                value={form.clientId}
-                onChange={(e) => {
-                  const c = clients.find((x) => x.id === e.target.value);
-                  setForm({ ...form, clientId: e.target.value, clientName: c?.name || '', clientPhone: c?.phone || '' });
-                }}
-                required
-              >
-                <option value="">Selecione o cliente...</option>
-                {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </Select>
-            </Field>
+            {editingDeal ? (
+              <Field label="Cliente">
+                <Input value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} required />
+              </Field>
+            ) : (
+              <Field label="Cliente *">
+                <Select
+                  value={form.clientId}
+                  onChange={(e) => {
+                    const c = clients.find((x) => x.id === e.target.value);
+                    setForm({ ...form, clientId: e.target.value, clientName: c?.name || '', clientPhone: c?.phone || '' });
+                  }}
+                  required
+                >
+                  <option value="">Selecione o cliente...</option>
+                  {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </Select>
+              </Field>
+            )}
             <Field label="Telefone">
               <Input value={form.clientPhone} onChange={(e) => setForm({ ...form, clientPhone: e.target.value })} placeholder="(11) 90000-0000" />
             </Field>
+            {editingDeal && (
+              <Field label="Título / descrição">
+                <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+              </Field>
+            )}
             <Field label="Produto">
               <Select value={form.product} onChange={(e) => setForm({ ...form, product: e.target.value })}>
                 {PRODUCT_GROUPS.map((g) => (
@@ -439,14 +507,16 @@ export default function FunilPage() {
               <Input type="date" value={form.expectedCloseDate} onChange={(e) => setForm({ ...form, expectedCloseDate: e.target.value })} />
             </Field>
           </div>
-          {clients.length === 0 && (
+          {!editingDeal && clients.length === 0 && (
             <p className="text-xs text-amber-600 bg-amber-50 rounded-lg px-3 py-2">
               Cadastre um cliente antes de criar uma oportunidade (ou converta um lead).
             </p>
           )}
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setShowForm(false)}>Cancelar</Button>
-            <Button type="submit" disabled={saving || !form.clientId}>{saving ? 'Salvando...' : 'Criar oportunidade'}</Button>
+            <Button type="button" variant="secondary" onClick={() => { setShowForm(false); setEditingDeal(null); }}>Cancelar</Button>
+            <Button type="submit" disabled={saving || (!editingDeal && !form.clientId)}>
+              {saving ? 'Salvando...' : editingDeal ? 'Salvar alterações' : 'Criar oportunidade'}
+            </Button>
           </div>
         </form>
       </Modal>
