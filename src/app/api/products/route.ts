@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { seedOrgCatalog } from '@/lib/onboarding';
+import { normalizeStockUnit } from '@/lib/stock';
 
 // GET — lista o catálogo (todos os usuários autenticados usam para os formulários)
 export async function GET() {
@@ -62,6 +63,9 @@ export async function POST(req: NextRequest) {
       custom: true,
       active: true,
       sort: (last?.sort ?? 0) + 1,
+      unit: body.unit ? normalizeStockUnit(body.unit) : 'un',
+      controlsStock: typeof body.controlsStock === 'boolean' ? body.controlsStock : true,
+      minStock: body.minStock != null ? Math.max(0, Number(body.minStock) || 0) : 0,
     },
   });
   return NextResponse.json({ product }, { status: 201 });

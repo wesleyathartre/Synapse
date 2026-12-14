@@ -27,6 +27,7 @@ import {
   Wrench,
   Tag,
   Truck,
+  Boxes,
 } from 'lucide-react';
 
 export const NAV = [
@@ -36,6 +37,7 @@ export const NAV = [
   { href: '/leads',     label: 'Leads',     icon: UserPlus },
   { href: '/clientes',  label: 'Clientes',  icon: Users },
   { href: '/apolices',  label: 'Apólices',  icon: FileText },
+  { href: '/estoque',   label: 'Estoque',   icon: Boxes },
   { href: '/logistica', label: 'Logística', icon: Truck },
   { href: '/sinistros', label: 'Sinistros', icon: ShieldAlert },
   { href: '/boletos',   label: 'Boletos',   icon: Receipt },
@@ -82,6 +84,7 @@ export function Sidebar() {
       : NAV.filter(
           (item) =>
             (item.href !== '/sinistros' || labels.hasClaims) &&
+            (item.href !== '/estoque' || labels.code === 'INDUSTRIA_DISTRIBUIDORA') &&
             (item.href !== '/logistica' || (labels.code === 'INDUSTRIA_DISTRIBUIDORA' && !!org?.treEnabled)) &&
             canAccessKey(user.role, user.permissions, moduleKeyForPath(item.href) || ''),
         );
@@ -230,6 +233,7 @@ export function MobileNav() {
       : NAV.filter(
           (item) =>
             (item.href !== '/sinistros' || labels.hasClaims) &&
+            (item.href !== '/estoque' || labels.code === 'INDUSTRIA_DISTRIBUIDORA') &&
             (item.href !== '/logistica' || (labels.code === 'INDUSTRIA_DISTRIBUIDORA' && !!org?.treEnabled)) &&
             canAccessKey(user.role, user.permissions, moduleKeyForPath(item.href) || ''),
         );

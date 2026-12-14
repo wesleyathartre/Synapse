@@ -26,6 +26,7 @@ model Organization {
   // Integração TRE (logística): ligada por empresa pelo OWNER da plataforma
   treEnabled          Boolean @default(false)
   boletoAfterDelivery Boolean @default(false) // regra configurável: boletos contam a partir da entrega
+  stockRule           String  @default("AVISAR") // AVISAR | BLOQUEAR ao vender acima do disponível
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -274,6 +275,11 @@ model Policy {
   deliveryAttempts    Int       @default(0)
   deliveryLastAttempt DateTime?
   deliveredAt         DateTime?
+  // Controle de estoque (apenas INDUSTRIA_DISTRIBUIDORA)
+  quantity            Float?
+  stockReservedQty    Float     @default(0)
+  stockDeductedQty    Float     @default(0)
+  stockAlert          String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -387,13 +393,54 @@ model Product {
   active    Boolean  @default(true)
   custom    Boolean  @default(false) // criado pelo usuário (pode ser excluído)
   sort      Int      @default(0)
+  // Estoque (apenas INDUSTRIA_DISTRIBUIDORA)
+  unit          String   @default("un") // un | cx | kg | m
+  controlsStock Boolean  @default(true)
+  physicalStock Float    @default(0)
+  reservedStock Float    @default(0)
+  minStock      Float    @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  movements StockMovement[]
 
   @@unique([orgId, code])
   @@index([orgId])
   @@index([category])
   @@index([active])
+}
+
+// ==================== MOVIMENTAÇÕES DE ESTOQUE ====================
+// Toda alteração de saldo físico ou reserva gera um registro auditável.
+model StockMovement {
+  id              String   @id @default(cuid())
+  orgId           String
+  productId       String
+  productCode     String
+  productLabel    String
+  type            String   // ENTRADA | SAIDA | RESERVA | LIBERACAO | BAIXA_ENTREGA | AJUSTE
+  quantity        Float
+  physicalBefore  Float
+  physicalAfter   Float
+  reservedBefore  Float
+  reservedAfter   Float
+  availableBefore Float
+  availableAfter  Float
+  reason          String?
+  supplier        String?
+  note            String?
+  policyId        String?
+  policyNumber    String?
+  userId          String?
+  userName        String?
+  createdAt       DateTime @default(now())
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@index([productId])
+  @@index([policyId])
+  @@index([createdAt])
 }
 
 // ==================== BOLETOS / PARCELAS ====================

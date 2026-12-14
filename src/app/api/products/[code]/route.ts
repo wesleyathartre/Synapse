@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { normalizeStockUnit } from '@/lib/stock';
 
 // PATCH — atualiza/ativa/desativa um produto (somente ADMIN)
 export async function PATCH(req: NextRequest, { params }: { params: { code: string } }) {
@@ -19,6 +20,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { code: stri
   if (typeof body.color === 'string') data.color = body.color;
   if (typeof body.emoji === 'string') data.emoji = body.emoji;
   if (typeof body.sort === 'number') data.sort = body.sort;
+  if (typeof body.unit === 'string') data.unit = normalizeStockUnit(body.unit);
+  if (typeof body.controlsStock === 'boolean') data.controlsStock = body.controlsStock;
+  if (body.minStock != null) data.minStock = Math.max(0, Number(body.minStock) || 0);
 
   const product = await prisma.product.update({ where: { orgId_code: { orgId: user.orgId, code: params.code } }, data });
   return NextResponse.json({ product });

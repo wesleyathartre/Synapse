@@ -105,6 +105,7 @@ export default function FunilPage() {
   const [winDeal, setWinDeal] = useState<Deal | null>(null);
   const [winForm, setWinForm] = useState(emptyWinForm());
   const [winSaving, setWinSaving] = useState(false);
+  const [winError, setWinError] = useState('');
   const [deleteDeal, setDeleteDeal] = useState<Deal | null>(null);
   const [deletingDeal, setDeletingDeal] = useState(false);
   const [showWaModal, setShowWaModal] = useState(false);
@@ -169,6 +170,7 @@ export default function FunilPage() {
 
   const openWin = (deal: Deal) => {
     setWinDeal(deal);
+    setWinError('');
     const cli = clients.find((c) => c.id === deal.clientId);
     setWinForm({
       ...emptyWinForm(isSeguros),
@@ -183,6 +185,7 @@ export default function FunilPage() {
     e.preventDefault();
     if (!winDeal) return;
     setWinSaving(true);
+    setWinError('');
     try {
       const res = await fetch(`/api/deals/${winDeal.id}/win`, {
         method: 'POST',
@@ -204,15 +207,17 @@ export default function FunilPage() {
               ? ' Entrega aguardando sincronização com o TRE.'
               : ` Aviso na entrega: ${data.deliveryResult.error}`
           : '';
+        const stockNote = data.policy?.stockAlert ? ` (${data.policy.stockAlert})` : '';
         setFeedback({
           type: 'ok',
           text:
             `Venda fechada! ${labels.itemSingular} ${data.policy?.number || ''} ${isSeguros ? 'criada' : 'criado'}` +
             (data.boletos ? ` com ${data.boletos} boleto(s).` : '.') +
-            delivNote,
+            delivNote +
+            stockNote,
         });
       } else {
-        setFeedback({ type: 'err', text: data.error || 'Erro ao fechar a venda.' });
+        setWinError(data.error || 'Erro ao fechar a venda.');
       }
     } finally {
       setWinSaving(false);
@@ -589,6 +594,11 @@ export default function FunilPage() {
       >
         {winDeal && (
           <form onSubmit={handleWin} className="space-y-4">
+            {winError && (
+              <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-3 py-2">
+                {winError}
+              </div>
+            )}
             <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
               <span className="font-semibold text-slate-800">{winDeal.clientName}</span> ·{' '}
               {PRODUCTS[winDeal.product]?.label || winDeal.product} · {labels.dealValueLabel} {money(winDeal.premium)}

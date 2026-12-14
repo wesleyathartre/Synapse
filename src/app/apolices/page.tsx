@@ -32,6 +32,8 @@ interface Policy {
   deliveryStatus?: string | null;
   deliverySyncStatus?: string | null;
   deliverySyncError?: string | null;
+  quantity?: number | null;
+  stockAlert?: string | null;
 }
 
 interface Attachment {
@@ -66,6 +68,7 @@ const emptyForm = (defaultProduct = 'AUTO') => ({
   endDate: '',
   paymentType: 'UNICO',
   installments: '1',
+  quantity: '',
 });
 
 export default function ApolicesPage() {
@@ -396,7 +399,16 @@ export default function ApolicesPage() {
                           )}
                         </span>
                       </td>
-                      <td className="px-4 py-3"><Badge color={st.color}>{st.label}</Badge></td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-col items-start gap-1">
+                          <Badge color={st.color}>{st.label}</Badge>
+                          {!isSeguros && p.stockAlert && (
+                            <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
+                              {p.stockAlert}
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       {treEnabled && (
                         <td className="px-4 py-3">
                           {p.deliveryMode === 'RETIRADA' ? (
@@ -463,6 +475,11 @@ export default function ApolicesPage() {
             <Field label={isSeguros ? 'Nº da apólice *' : 'Nº do pedido *'}>
               <Input value={form.number} onChange={(e) => setForm({ ...form, number: e.target.value })} required placeholder={isSeguros ? 'PS-2026-00001' : 'PED-2026-00001'} />
             </Field>
+            {!isSeguros && (
+              <Field label="Quantidade">
+                <Input type="number" min="1" step="1" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} placeholder="Ex.: 100" />
+              </Field>
+            )}
             <Field label="Cliente *">
               <Select value={form.clientId} onChange={(e) => setForm({ ...form, clientId: e.target.value })} required>
                 <option value="">Selecione...</option>

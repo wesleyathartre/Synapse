@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { ownerScope } from '@/lib/scope';
 import { parseDueDate, addMonthsSafeUTC, todayBrazilYMD } from '@/lib/domain-rules';
 import { sendDeliveryToTre } from '@/lib/tre';
+import { reserveForOrder, StockConflictError } from '@/lib/stock';
 
 function computeStatus(endDate: Date): string {
   const now = new Date();
@@ -51,7 +52,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const client = await prisma.client.findFirst({ where: { id: clientId, orgId: deal.orgId } });
   if (!client) return NextResponse.json({ error: 'Cliente não encontrado' }, { status: 404 });
 
-  const org = await prisma.organization.findUnique({ where: { id: deal.orgId }, select: { segment: true, treEnabled: true } });
+  const org = await prisma.organization.findUnique({
+    where: { id: deal.orgId },
+    select: { segment: true, treEnabled: true, stockRule: true },
+  });
   const isSeguros = !org || org.segment === 'SEGUROS';
   const prefix = isSeguros ? 'AP' : 'PED';
   const itemWord = isSeguros ? 'Apólice' : 'Pedido';
@@ -93,81 +97,114 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const paymentType = String(body.paymentType || 'UNICO');
   const installments = Math.max(1, Number(body.installments) || 1);
 
-  // Transação: cria apólice, marca venda como ganha, (opcional) gera boletos
-  const result = await prisma.$transaction(async (tx) => {
-    const policy = await tx.policy.create({
-      data: {
-        number,
-        product: deal.product,
-        insurer: String(body.insurer || '').trim(),
-        clientId: client.id,
-        clientName: client.name,
-        premium: deal.premium || 0,
-        commission: deal.commission || 0,
-        startDate,
-        endDate,
-        status: computeStatus(endDate),
-        dealId: deal.id,
-        orgId: deal.orgId,
-        ownerId: deal.ownerId,
-        paymentType,
-        installments,
-        ...(deliveryMode
-          ? {
-              deliveryMode,
-              deliveryAddress: deliveryMode === 'ENTREGA' ? dAddress : null,
-              deliveryCity: deliveryMode === 'ENTREGA' ? dCity : null,
-              deliveryState: deliveryMode === 'ENTREGA' ? dState : null,
-              deliveryZip: body.deliveryZip ? String(body.deliveryZip).trim() : null,
-              deliveryWindow: body.deliveryWindow ? String(body.deliveryWindow).trim() : null,
-              deliveryDate: body.deliveryDate ? String(body.deliveryDate).slice(0, 10) : null,
-              deliveryNotes: body.deliveryNotes ? String(body.deliveryNotes).trim() : null,
-            }
-          : {}),
-        notes: [
-          `${isSeguros ? 'Gerada' : 'Gerado'} a partir da venda: ${deal.title}`,
-          deal.quantity ? `Quantidade: ${deal.quantity.toLocaleString('pt-BR')}` : '',
-          deal.notes ? `\n${deal.notes}` : '',
-        ]
-          .filter(Boolean)
-          .join('\n'),
-      },
-    });
+  const orderQty = deal.quantity ?? (body.quantity ? Math.max(1, Math.round(Number(body.quantity))) : null);
 
-    await tx.deal.update({
-      where: { id: deal.id },
-      data: { stage: 'GANHO', status: 'WON', probability: 100, clientId: client.id },
-    });
-
-    let boletosCount = 0;
-    if (body.generateBoletos && (deal.premium || 0) > 0) {
-      const defaultFirstDue = new Date(startDate);
-      defaultFirstDue.setUTCDate(defaultFirstDue.getUTCDate() + 30);
-      const firstDue = body.firstDueDate ? parseDueDate(body.firstDueDate) : defaultFirstDue;
-      const dates = buildInstallmentDates(firstDue, paymentType, installments);
-      const perParcel = Math.round(((deal.premium || 0) / dates.length) * 100) / 100;
-      await tx.boleto.createMany({
-        data: dates.map((date, i) => ({
+  // Transação: cria apólice, reserva estoque (indústria), marca venda como ganha, (opcional) gera boletos
+  let result: { policy: any; boletosCount: number };
+  try {
+    result = await prisma.$transaction(async (tx) => {
+      const policy = await tx.policy.create({
+        data: {
+          number,
+          product: deal.product,
+          insurer: String(body.insurer || '').trim(),
           clientId: client.id,
           clientName: client.name,
-          policyId: policy.id,
+          premium: deal.premium || 0,
+          commission: deal.commission || 0,
+          startDate,
+          endDate,
+          status: computeStatus(endDate),
           dealId: deal.id,
           orgId: deal.orgId,
           ownerId: deal.ownerId,
-          description: `Parcela ${i + 1}/${dates.length} — ${itemWord} ${number}`,
-          amount: perParcel,
-          dueDate: date,
-          status: 'PENDENTE',
-          origin: 'AUTO',
-          installmentNumber: i + 1,
-          installmentTotal: dates.length,
-        })),
+          paymentType,
+          installments,
+          quantity: orderQty,
+          ...(deliveryMode
+            ? {
+                deliveryMode,
+                deliveryAddress: deliveryMode === 'ENTREGA' ? dAddress : null,
+                deliveryCity: deliveryMode === 'ENTREGA' ? dCity : null,
+                deliveryState: deliveryMode === 'ENTREGA' ? dState : null,
+                deliveryZip: body.deliveryZip ? String(body.deliveryZip).trim() : null,
+                deliveryWindow: body.deliveryWindow ? String(body.deliveryWindow).trim() : null,
+                deliveryDate: body.deliveryDate ? String(body.deliveryDate).slice(0, 10) : null,
+                deliveryNotes: body.deliveryNotes ? String(body.deliveryNotes).trim() : null,
+              }
+            : {}),
+          notes: [
+            `${isSeguros ? 'Gerada' : 'Gerado'} a partir da venda: ${deal.title}`,
+            orderQty ? `Quantidade: ${orderQty.toLocaleString('pt-BR')}` : '',
+            deal.notes ? `\n${deal.notes}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        },
       });
-      boletosCount = dates.length;
-    }
 
-    return { policy, boletosCount };
-  });
+      const reservation = await reserveForOrder(tx, {
+        orgId: deal.orgId,
+        segment: org?.segment || 'SEGUROS',
+        stockRule: org?.stockRule || 'AVISAR',
+        productCode: deal.product,
+        quantity: orderQty,
+        policyId: policy.id,
+        policyNumber: policy.number,
+        userId: user.id,
+        userName: user.name,
+      });
+
+      if (reservation.reservedQty > 0 || reservation.alert) {
+        await tx.policy.update({
+          where: { id: policy.id },
+          data: {
+            stockReservedQty: reservation.reservedQty,
+            stockAlert: reservation.alert,
+          },
+        });
+      }
+
+      await tx.deal.update({
+        where: { id: deal.id },
+        data: { stage: 'GANHO', status: 'WON', probability: 100, clientId: client.id },
+      });
+
+      let boletosCount = 0;
+      if (body.generateBoletos && (deal.premium || 0) > 0) {
+        const defaultFirstDue = new Date(startDate);
+        defaultFirstDue.setUTCDate(defaultFirstDue.getUTCDate() + 30);
+        const firstDue = body.firstDueDate ? parseDueDate(body.firstDueDate) : defaultFirstDue;
+        const dates = buildInstallmentDates(firstDue, paymentType, installments);
+        const perParcel = Math.round(((deal.premium || 0) / dates.length) * 100) / 100;
+        await tx.boleto.createMany({
+          data: dates.map((date, i) => ({
+            clientId: client.id,
+            clientName: client.name,
+            policyId: policy.id,
+            dealId: deal.id,
+            orgId: deal.orgId,
+            ownerId: deal.ownerId,
+            description: `Parcela ${i + 1}/${dates.length} — ${itemWord} ${number}`,
+            amount: perParcel,
+            dueDate: date,
+            status: 'PENDENTE',
+            origin: 'AUTO',
+            installmentNumber: i + 1,
+            installmentTotal: dates.length,
+          })),
+        });
+        boletosCount = dates.length;
+      }
+
+      return { policy, boletosCount };
+    });
+  } catch (err) {
+    if (err instanceof StockConflictError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
+    throw err;
+  }
 
   let deliveryResult: { ok: boolean; pending?: boolean; error?: string } | null = null;
   if (deliveryMode === 'ENTREGA') {
