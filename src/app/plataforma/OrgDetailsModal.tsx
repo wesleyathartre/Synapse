@@ -50,6 +50,8 @@ interface OrgDetail {
   seatLimit: number;
   trialEndsAt: string | null;
   internalNotes: string | null;
+  treEnabled?: boolean;
+  boletoAfterDelivery?: boolean;
   createdAt: string;
   users: OrgUser[];
   _count: { users: number };
@@ -118,6 +120,9 @@ export function OrgDetailsModal({
   const [seatLimit, setSeatLimit] = useState(5);
   const [trialEndsAt, setTrialEndsAt] = useState('');
   const [notes, setNotes] = useState('');
+  const [treEnabled, setTreEnabled] = useState(false);
+  const [boletoAfterDelivery, setBoletoAfterDelivery] = useState(false);
+  const [intLogs, setIntLogs] = useState<Array<{ id: string; direction: string; endpoint: string; ref: string | null; ok: boolean; statusCode: number | null; message: string | null; createdAt: string }>>([]);
 
   // Novo usuário
   const [showNewUser, setShowNewUser] = useState(false);
@@ -142,6 +147,8 @@ export function OrgDetailsModal({
       setSeatLimit(data.org.seatLimit);
       setTrialEndsAt(data.org.trialEndsAt ? String(data.org.trialEndsAt).slice(0, 10) : '');
       setNotes(data.org.internalNotes ?? '');
+      setTreEnabled(!!data.org.treEnabled);
+      setBoletoAfterDelivery(!!data.org.boletoAfterDelivery);
     } finally {
       setLoading(false);
     }
@@ -149,9 +156,14 @@ export function OrgDetailsModal({
 
   const loadAudit = useCallback(async () => {
     try {
-      const res = await fetch(`/api/platform/orgs/${orgId}/audit`);
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) setLogs(data.logs || []);
+      const [auditRes, intRes] = await Promise.all([
+        fetch(`/api/platform/orgs/${orgId}/audit`),
+        fetch(`/api/platform/integrations/logs?orgId=${orgId}`),
+      ]);
+      const data = await auditRes.json().catch(() => ({}));
+      if (auditRes.ok) setLogs(data.logs || []);
+      const intData = await intRes.json().catch(() => ({}));
+      if (intRes.ok) setIntLogs(intData.logs || []);
     } catch {
       /* silencioso */
     }
@@ -170,7 +182,17 @@ export function OrgDetailsModal({
       const res = await fetch(`/api/platform/orgs/${orgId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, segment, plan, status, seatLimit, trialEndsAt: trialEndsAt || null, internalNotes: notes }),
+        body: JSON.stringify({
+          name,
+          segment,
+          plan,
+          status,
+          seatLimit,
+          trialEndsAt: trialEndsAt || null,
+          internalNotes: notes,
+          treEnabled: segment === 'INDUSTRIA_DISTRIBUIDORA' ? treEnabled : false,
+          boletoAfterDelivery: segment === 'INDUSTRIA_DISTRIBUIDORA' ? boletoAfterDelivery : false,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -387,6 +409,47 @@ export function OrgDetailsModal({
                 placeholder="Ex.: contato do responsável, combinados de cobrança, observações..."
               />
             </Field>
+            {segment === 'INDUSTRIA_DISTRIBUIDORA' && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                <p className="text-xs font-bold text-slate-700">Integração TRE Logística (entregas)</p>
+                <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={treEnabled}
+                    onChange={(e) => setTreEnabled(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-brand-600"
+                  />
+                  Ativar envio de pedidos para o TRE Logística
+                </label>
+                {treEnabled && (
+                  <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer pl-6">
+                    <input
+                      type="checkbox"
+                      checked={boletoAfterDelivery}
+                      onChange={(e) => setBoletoAfterDelivery(e.target.checked)}
+                      className="w-4 h-4 rounded border-slate-300 text-brand-600"
+                    />
+                    Reajustar vencimento de boletos pendentes a partir da data de entrega
+                  </label>
+                )}
+              </div>
+            )}
+            {intLogs.length > 0 && (
+              <div className="rounded-xl border border-slate-200 p-3 space-y-1.5">
+                <p className="text-xs font-bold text-slate-700">Últimos logs de integração TRE (somente plataforma)</p>
+                <div className="max-h-32 overflow-y-auto divide-y divide-slate-100 text-xs">
+                  {intLogs.slice(0, 10).map((l) => (
+                    <div key={l.id} className="py-1 flex items-center justify-between gap-2">
+                      <span className="truncate text-slate-600">
+                        <strong className={l.ok ? 'text-emerald-600' : 'text-red-600'}>{l.direction}</strong>{' '}
+                        {l.ref ? `[${l.ref}] ` : ''}{l.message || l.endpoint}
+                      </span>
+                      <span className="text-slate-400 shrink-0">{formatDate(l.createdAt)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="flex justify-end">
               <Button onClick={saveOrg} disabled={saving}>
                 {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}

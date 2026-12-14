@@ -15,6 +15,8 @@ export interface User {
 export interface OrgState {
   name?: string;
   segment?: SegmentCode;
+  treEnabled?: boolean;
+  boletoAfterDelivery?: boolean;
   status: string;
   blocked: boolean;
   reason: string | null;

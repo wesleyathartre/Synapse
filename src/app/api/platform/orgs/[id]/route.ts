@@ -101,6 +101,18 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     data.internalNotes = String(body.internalNotes ?? '').slice(0, 5000) || null;
   }
 
+  // Módulo TRE Logística (somente para empresas INDUSTRIA_DISTRIBUIDORA)
+  const targetSegment = (data.segment as string) || org.segment;
+  if (body.treEnabled !== undefined) {
+    data.treEnabled = targetSegment === 'INDUSTRIA_DISTRIBUIDORA' ? Boolean(body.treEnabled) : false;
+  } else if (data.segment === 'SEGUROS') {
+    data.treEnabled = false;
+  }
+  if (body.boletoAfterDelivery !== undefined) {
+    data.boletoAfterDelivery =
+      targetSegment === 'INDUSTRIA_DISTRIBUIDORA' && Boolean(body.boletoAfterDelivery);
+  }
+
   if (Object.keys(data).length === 0) {
     return NextResponse.json({ error: 'Nada para atualizar.' }, { status: 400 });
   }

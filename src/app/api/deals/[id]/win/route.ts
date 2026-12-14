@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ownerScope } from '@/lib/scope';
 import { parseDueDate, addMonthsSafeUTC, todayBrazilYMD } from '@/lib/domain-rules';
+import { sendDeliveryToTre } from '@/lib/tre';
 
 function computeStatus(endDate: Date): string {
   const now = new Date();
@@ -50,10 +51,23 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const client = await prisma.client.findFirst({ where: { id: clientId, orgId: deal.orgId } });
   if (!client) return NextResponse.json({ error: 'Cliente não encontrado' }, { status: 404 });
 
-  const org = await prisma.organization.findUnique({ where: { id: deal.orgId }, select: { segment: true } });
+  const org = await prisma.organization.findUnique({ where: { id: deal.orgId }, select: { segment: true, treEnabled: true } });
   const isSeguros = !org || org.segment === 'SEGUROS';
   const prefix = isSeguros ? 'AP' : 'PED';
   const itemWord = isSeguros ? 'Apólice' : 'Pedido';
+
+  const canDeliver = !isSeguros && !!org?.treEnabled;
+  const deliveryMode = canDeliver && body.deliveryMode ? String(body.deliveryMode).toUpperCase() : null;
+  const dAddress = String(body.deliveryAddress ?? client.address ?? '').trim();
+  const dCity = String(body.deliveryCity ?? client.city ?? '').trim();
+  const dState = String(body.deliveryState ?? client.state ?? '').trim().toUpperCase().slice(0, 2);
+
+  if (deliveryMode === 'ENTREGA' && (!dAddress || !dCity || dState.length !== 2)) {
+    return NextResponse.json(
+      { error: 'Informe endereço, cidade e UF de entrega (ou marque retirada no local).' },
+      { status: 400 },
+    );
+  }
 
   // Datas de vigência / recompra (padrão: hoje + 1 ano para seguros, hoje + 30 dias para B2B)
   const startDate = body.startDate ? parseDueDate(body.startDate) : parseDueDate(todayBrazilYMD());
@@ -98,6 +112,18 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         ownerId: deal.ownerId,
         paymentType,
         installments,
+        ...(deliveryMode
+          ? {
+              deliveryMode,
+              deliveryAddress: deliveryMode === 'ENTREGA' ? dAddress : null,
+              deliveryCity: deliveryMode === 'ENTREGA' ? dCity : null,
+              deliveryState: deliveryMode === 'ENTREGA' ? dState : null,
+              deliveryZip: body.deliveryZip ? String(body.deliveryZip).trim() : null,
+              deliveryWindow: body.deliveryWindow ? String(body.deliveryWindow).trim() : null,
+              deliveryDate: body.deliveryDate ? String(body.deliveryDate).slice(0, 10) : null,
+              deliveryNotes: body.deliveryNotes ? String(body.deliveryNotes).trim() : null,
+            }
+          : {}),
         notes: [
           `${isSeguros ? 'Gerada' : 'Gerado'} a partir da venda: ${deal.title}`,
           deal.quantity ? `Quantidade: ${deal.quantity.toLocaleString('pt-BR')}` : '',
@@ -143,5 +169,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return { policy, boletosCount };
   });
 
-  return NextResponse.json({ policy: result.policy, boletos: result.boletosCount }, { status: 201 });
+  let deliveryResult: { ok: boolean; pending?: boolean; error?: string } | null = null;
+  if (deliveryMode === 'ENTREGA') {
+    deliveryResult = await sendDeliveryToTre(result.policy.id);
+  }
+
+  const freshPolicy = await prisma.policy.findUnique({ where: { id: result.policy.id } });
+  return NextResponse.json(
+    { policy: freshPolicy ?? result.policy, boletos: result.boletosCount, deliveryResult },
+    { status: 201 },
+  );
 }

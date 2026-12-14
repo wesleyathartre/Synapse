@@ -34,6 +34,8 @@ export async function GET() {
   let org: {
     name: string;
     segment: SegmentCode;
+    treEnabled: boolean;
+    boletoAfterDelivery: boolean;
     status: string;
     blocked: boolean;
     reason: string | null;
@@ -41,6 +43,8 @@ export async function GET() {
   } = {
     name: 'Synapse CRM',
     segment: 'SEGUROS',
+    treEnabled: false,
+    boletoAfterDelivery: false,
     status: 'ACTIVE',
     blocked: false,
     reason: null,
@@ -49,13 +53,17 @@ export async function GET() {
 
   const o = await prisma.organization.findUnique({
     where: { id: fresh.orgId },
-    select: { name: true, segment: true, status: true, trialEndsAt: true },
+    select: { name: true, segment: true, treEnabled: true, boletoAfterDelivery: true, status: true, trialEndsAt: true },
   });
   if (o) {
+    const seg = normalizeSegment(o.segment);
+    const treOn = seg === 'INDUSTRIA_DISTRIBUIDORA' && !!o.treEnabled;
     if (fresh.role === 'OWNER') {
       org = {
         name: o.name,
-        segment: normalizeSegment(o.segment),
+        segment: seg,
+        treEnabled: treOn,
+        boletoAfterDelivery: treOn && !!o.boletoAfterDelivery,
         status: o.status,
         blocked: false,
         reason: null,
@@ -65,7 +73,9 @@ export async function GET() {
       const access = evalOrgAccess(o.status, o.trialEndsAt);
       org = {
         name: o.name,
-        segment: normalizeSegment(o.segment),
+        segment: seg,
+        treEnabled: treOn,
+        boletoAfterDelivery: treOn && !!o.boletoAfterDelivery,
         status: o.status,
         blocked: !access.ok,
         reason: access.reason ?? null,

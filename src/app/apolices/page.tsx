@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Plus, Search, FileText, Loader2, CalendarClock, Paperclip, Upload, Download, Trash2, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Plus, Search, FileText, Loader2, CalendarClock, Paperclip, Upload, Download, Trash2, CheckCircle2, AlertCircle, Truck } from 'lucide-react';
 import { Card, Modal, Field, Input, Select, Button, Badge, Empty } from '@/components/ui';
 import { money, formatDate, daysUntil } from '@/lib/format';
 import { POLICY_STATUS } from '@/lib/constants';
 import { ACTIVE_POLICY_STATUSES } from '@/lib/domain-rules';
 import { useProducts } from '@/contexts/ProductsContext';
-import { useSegment } from '@/contexts/AuthContext';
+import { useSegment, useAuth } from '@/contexts/AuthContext';
+import { DELIVERY_STATUS_LABEL } from '@/lib/tre';
 
 interface Policy {
   id: string;
@@ -20,6 +21,17 @@ interface Policy {
   startDate: string;
   endDate: string;
   status: string;
+  deliveryMode?: string | null;
+  deliveryAddress?: string | null;
+  deliveryCity?: string | null;
+  deliveryState?: string | null;
+  deliveryZip?: string | null;
+  deliveryWindow?: string | null;
+  deliveryDate?: string | null;
+  deliveryNotes?: string | null;
+  deliveryStatus?: string | null;
+  deliverySyncStatus?: string | null;
+  deliverySyncError?: string | null;
 }
 
 interface Attachment {
@@ -58,8 +70,10 @@ const emptyForm = (defaultProduct = 'AUTO') => ({
 
 export default function ApolicesPage() {
   const { map: PRODUCTS, groups: PRODUCT_GROUPS, defaultProductCode } = useProducts();
+  const { org } = useAuth();
   const labels = useSegment();
   const isSeguros = labels.code === 'SEGUROS';
+  const treEnabled = !isSeguros && !!org?.treEnabled;
   const statusMap = isSeguros ? POLICY_STATUS : ORDER_STATUS;
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [clients, setClients] = useState<ClientOpt[]>([]);
@@ -80,6 +94,10 @@ export default function ApolicesPage() {
   const [deletePolicy, setDeletePolicy] = useState<Policy | null>(null);
   const [deletingPolicy, setDeletingPolicy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [delivPolicy, setDelivPolicy] = useState<Policy | null>(null);
+  const [delivForm, setDelivForm] = useState({ mode: 'ENTREGA', address: '', city: '', state: '', zip: '', window: '', date: '', notes: '' });
+  const [delivEvents, setDelivEvents] = useState<Array<{ id: string; status: string; occurredAt: string; note?: string | null; proofUrl?: string | null }>>([]);
+  const [delivSaving, setDelivSaving] = useState(false);
 
   // Mapa seguradora → comissão padrão (para cálculo automático)
   const [insurerCommissionMap, setInsurerCommissionMap] = useState<Record<string, number>>({});
@@ -228,6 +246,57 @@ export default function ApolicesPage() {
     }
   };
 
+  const openDelivery = async (p: Policy) => {
+    setDelivPolicy(p);
+    setDelivForm({
+      mode: p.deliveryMode || 'ENTREGA',
+      address: p.deliveryAddress || '',
+      city: p.deliveryCity || '',
+      state: p.deliveryState || '',
+      zip: p.deliveryZip || '',
+      window: p.deliveryWindow || '',
+      date: p.deliveryDate || '',
+      notes: p.deliveryNotes || '',
+    });
+    setDelivEvents([]);
+    const res = await fetch(`/api/policies/${p.id}/delivery`);
+    if (res.ok) {
+      const data = await res.json();
+      setDelivEvents(Array.isArray(data.events) ? data.events : []);
+    }
+  };
+
+  const submitDelivery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!delivPolicy) return;
+    setDelivSaving(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/policies/${delivPolicy.id}/delivery`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(delivForm),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setDelivPolicy(null);
+        await load();
+        setFeedback({
+          type: 'ok',
+          text: delivForm.mode === 'RETIRADA'
+            ? `Pedido ${delivPolicy.number} marcado como retirada no local.`
+            : data.sent
+              ? `Pedido ${delivPolicy.number} enviado ao TRE Logística.`
+              : data.error || 'Pedido salvo e aguardando sincronização com o TRE.',
+        });
+      } else {
+        setFeedback({ type: 'err', text: data.error || 'Erro ao enviar pedido para entrega.' });
+      }
+    } finally {
+      setDelivSaving(false);
+    }
+  };
+
   return (
     <div className="p-5 md:p-8 max-w-6xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
@@ -300,6 +369,7 @@ export default function ApolicesPage() {
                   {isSeguros && <th className="px-4 py-3 font-semibold hidden lg:table-cell">Comissão</th>}
                   <th className="px-4 py-3 font-semibold">{labels.renewalSingular}</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
+                  {treEnabled && <th className="px-4 py-3 font-semibold">Entrega</th>}
                   <th className="px-4 py-3 font-semibold text-right">Ações</th>
                 </tr>
               </thead>
@@ -327,8 +397,35 @@ export default function ApolicesPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3"><Badge color={st.color}>{st.label}</Badge></td>
+                      {treEnabled && (
+                        <td className="px-4 py-3">
+                          {p.deliveryMode === 'RETIRADA' ? (
+                            <Badge color="slate">Retirada</Badge>
+                          ) : p.deliverySyncStatus === 'PENDING_SYNC' ? (
+                            <Badge color="amber">Aguardando sinc.</Badge>
+                          ) : p.deliverySyncStatus === 'ERROR' ? (
+                            <Badge color="red">Erro envio</Badge>
+                          ) : p.deliveryStatus ? (
+                            <Badge color={p.deliveryStatus === 'ENTREGUE' ? 'emerald' : p.deliveryStatus === 'OCORRENCIA' || p.deliveryStatus === 'CANCELADA' ? 'red' : 'blue'}>
+                              {DELIVERY_STATUS_LABEL[p.deliveryStatus] || p.deliveryStatus}
+                            </Badge>
+                          ) : (
+                            <span className="text-xs text-slate-400">Não enviado</span>
+                          )}
+                        </td>
+                      )}
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1">
+                          {treEnabled && (
+                            <button
+                              type="button"
+                              title="Entrega / TRE Logística"
+                              onClick={() => openDelivery(p)}
+                              className="p-2 text-slate-400 hover:text-blue-600"
+                            >
+                              <Truck size={16} />
+                            </button>
+                          )}
                           <button
                             title={`Anexar/ver PDF (${labels.itemSingular.toLowerCase()})`}
                             onClick={() => openAttachments(p)}
@@ -563,6 +660,98 @@ export default function ApolicesPage() {
               </Button>
             </div>
           </div>
+        )}
+      </Modal>
+      <Modal
+        open={!!delivPolicy}
+        onClose={() => !delivSaving && setDelivPolicy(null)}
+        title={delivPolicy ? `Entrega TRE — ${delivPolicy.number}` : 'Entrega TRE'}
+        icon={<Truck size={18} className="text-blue-600" />}
+      >
+        {delivPolicy && (
+          <form onSubmit={submitDelivery} className="space-y-4">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDelivForm({ ...delivForm, mode: 'ENTREGA' })}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${delivForm.mode === 'ENTREGA' ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600'}`}
+              >
+                Enviar para entrega (TRE)
+              </button>
+              <button
+                type="button"
+                onClick={() => setDelivForm({ ...delivForm, mode: 'RETIRADA' })}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${delivForm.mode === 'RETIRADA' ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}`}
+              >
+                Retirada no local
+              </button>
+            </div>
+
+            {delivForm.mode === 'ENTREGA' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="md:col-span-2">
+                  <Field label="Endereço *">
+                    <Input value={delivForm.address} onChange={(e) => setDelivForm({ ...delivForm, address: e.target.value })} required />
+                  </Field>
+                </div>
+                <Field label="Cidade *">
+                  <Input value={delivForm.city} onChange={(e) => setDelivForm({ ...delivForm, city: e.target.value })} required />
+                </Field>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="UF *">
+                    <Input maxLength={2} value={delivForm.state} onChange={(e) => setDelivForm({ ...delivForm, state: e.target.value.toUpperCase() })} required />
+                  </Field>
+                  <Field label="CEP">
+                    <Input value={delivForm.zip} onChange={(e) => setDelivForm({ ...delivForm, zip: e.target.value })} />
+                  </Field>
+                </div>
+                <Field label="Data prevista">
+                  <Input type="date" value={delivForm.date} onChange={(e) => setDelivForm({ ...delivForm, date: e.target.value })} />
+                </Field>
+                <Field label="Janela / horário">
+                  <Input value={delivForm.window} onChange={(e) => setDelivForm({ ...delivForm, window: e.target.value })} placeholder="Ex.: Manhã" />
+                </Field>
+                <div className="md:col-span-2">
+                  <Field label="Observações">
+                    <Input value={delivForm.notes} onChange={(e) => setDelivForm({ ...delivForm, notes: e.target.value })} />
+                  </Field>
+                </div>
+              </div>
+            )}
+
+            {delivPolicy.deliverySyncError && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                {delivPolicy.deliverySyncError}
+              </p>
+            )}
+
+            {delivEvents.length > 0 && (
+              <div className="rounded-xl border border-slate-200 p-3 space-y-1.5">
+                <p className="text-xs font-bold text-slate-700">Histórico da entrega</p>
+                <div className="divide-y divide-slate-100 text-xs max-h-36 overflow-y-auto">
+                  {delivEvents.map((ev) => (
+                    <div key={ev.id} className="py-1.5 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="font-semibold text-slate-800">{DELIVERY_STATUS_LABEL[ev.status] || ev.status}</span>
+                        {ev.note && <span className="text-slate-500 ml-1">· {ev.note}</span>}
+                        {ev.proofUrl && (
+                          <a href={ev.proofUrl} target="_blank" rel="noreferrer" className="text-brand-600 hover:underline ml-2">Canhoto</a>
+                        )}
+                      </div>
+                      <span className="text-slate-400 shrink-0">{formatDate(ev.occurredAt)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="secondary" onClick={() => setDelivPolicy(null)}>Fechar</Button>
+              <Button type="submit" disabled={delivSaving}>
+                {delivSaving ? 'Enviando...' : delivForm.mode === 'RETIRADA' ? 'Salvar retirada' : delivPolicy.deliveryStatus ? 'Reenviar ao TRE' : 'Enviar ao TRE'}
+              </Button>
+            </div>
+          </form>
         )}
       </Modal>
     </div>

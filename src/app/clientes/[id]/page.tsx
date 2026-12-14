@@ -13,6 +13,7 @@ import { money, formatDate } from '@/lib/format';
 import { STAGE_MAP, POLICY_STATUS, ACTIVITY_TYPES, CLAIM_STATUS, CLAIM_TYPES } from '@/lib/constants';
 import { useProducts } from '@/contexts/ProductsContext';
 import { useSegment } from '@/contexts/AuthContext';
+import { DELIVERY_STATUS_LABEL } from '@/lib/tre';
 
 const BOLETO_STATUS: Record<string, { label: string; color: any }> = {
   PENDENTE: { label: 'Pendente', color: 'amber' },
@@ -303,23 +304,50 @@ export default function ClienteDetailPage() {
             {client.policies.map((p) => {
               const st = POLICY_STATUS[p.status] || POLICY_STATUS.ATIVA;
               const prod = PRODUCTS[p.product];
+              const lastEv = Array.isArray(p.deliveryEvents) ? p.deliveryEvents[0] : null;
+              const delivLabel = p.deliveryStatus ? (DELIVERY_STATUS_LABEL[p.deliveryStatus] || p.deliveryStatus) : null;
               return (
-                <div key={p.id} className="flex items-center gap-3 px-4 py-3">
-                  <div className="flex-1 min-w-0">
-                    <p className="font-medium text-slate-800 truncate">
-                      {prod?.emoji} {prod?.label || p.product} <span className="text-slate-400 font-mono text-xs">· {p.number}</span>
-                      {p._count?.attachments > 0 && (
-                        <span className="inline-flex items-center gap-0.5 text-slate-400 text-xs ml-1" title="PDF anexado">
-                          <Paperclip size={11} /> {p._count.attachments}
-                        </span>
-                      )}
-                    </p>
-                    <p className="text-xs text-slate-400 flex items-center gap-1">
-                      {p.insurer || (isSeguros ? 'Sem seguradora' : 'Direto / fábrica')} · <CalendarClock size={11} />{' '}
-                      {isSeguros ? `renova ${formatDate(p.endDate)} · comissão ${money(p.commission)}` : `recompra ${formatDate(p.endDate)} · ${money(p.premium)}`}
-                    </p>
+                <div key={p.id} className="flex flex-col gap-1.5 px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-slate-800 truncate">
+                        {prod?.emoji} {prod?.label || p.product} <span className="text-slate-400 font-mono text-xs">· {p.number}</span>
+                        {p._count?.attachments > 0 && (
+                          <span className="inline-flex items-center gap-0.5 text-slate-400 text-xs ml-1" title="PDF anexado">
+                            <Paperclip size={11} /> {p._count.attachments}
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-xs text-slate-400 flex items-center gap-1">
+                        {p.insurer || (isSeguros ? 'Sem seguradora' : 'Direto / fábrica')} · <CalendarClock size={11} />{' '}
+                        {isSeguros ? `renova ${formatDate(p.endDate)} · comissão ${money(p.commission)}` : `recompra ${formatDate(p.endDate)} · ${money(p.premium)}`}
+                      </p>
+                    </div>
+                    <Badge color={st.color}>{st.label}</Badge>
                   </div>
-                  <Badge color={st.color}>{st.label}</Badge>
+                  {!isSeguros && (delivLabel || p.deliverySyncStatus === 'PENDING_SYNC' || lastEv) && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs pl-1">
+                      {delivLabel && (
+                        <Badge color={p.deliveryStatus === 'ENTREGUE' ? 'emerald' : p.deliveryStatus === 'OCORRENCIA' || p.deliveryStatus === 'CANCELADA' ? 'red' : 'blue'}>
+                          Entrega: {delivLabel}
+                        </Badge>
+                      )}
+                      {p.deliverySyncStatus === 'PENDING_SYNC' && (
+                        <Badge color="amber">Aguardando sincronização TRE</Badge>
+                      )}
+                      {lastEv?.note && <span className="text-slate-500">{lastEv.note}</span>}
+                      {lastEv?.proofUrl && (
+                        <a
+                          href={lastEv.proofUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-brand-600 hover:underline font-medium"
+                        >
+                          Ver canhoto
+                        </a>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}

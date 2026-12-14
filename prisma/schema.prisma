@@ -23,6 +23,9 @@ model Organization {
   seatLimit   Int       @default(5)              // limite de usuários do plano
   trialEndsAt DateTime?                           // fim do período de teste
   internalNotes String?                            // anotações internas do OWNER (não visível à corretora)
+  // Integração TRE (logística): ligada por empresa pelo OWNER da plataforma
+  treEnabled          Boolean @default(false)
+  boletoAfterDelivery Boolean @default(false) // regra configurável: boletos contam a partir da entrega
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -255,6 +258,22 @@ model Policy {
   // Parcelamento — para gerar boletos automáticos
   paymentType     String   @default("UNICO") // UNICO | MENSAL | TRIMESTRAL | SEMESTRAL | ANUAL
   installments    Int      @default(1)       // número de parcelas
+  // Entrega (integração TRE) — usado só por empresas INDUSTRIA_DISTRIBUIDORA
+  deliveryMode        String?   // ENTREGA | RETIRADA
+  deliveryAddress     String?
+  deliveryCity        String?
+  deliveryState       String?
+  deliveryZip         String?
+  deliveryWindow      String?
+  deliveryDate        String?   // YYYY-MM-DD combinado
+  deliveryNotes       String?
+  deliveryStatus      String?   // AGUARDANDO_ROTA | EM_ROTA | SAIU_PARA_ENTREGA | ENTREGUE | ENTREGA_PARCIAL | OCORRENCIA | CANCELADA
+  treDeliveryId       String?
+  deliverySyncStatus  String?   // PENDING_SYNC | SYNCED | ERROR
+  deliverySyncError   String?
+  deliveryAttempts    Int       @default(0)
+  deliveryLastAttempt DateTime?
+  deliveredAt         DateTime?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -264,6 +283,7 @@ model Policy {
   boletos     Boleto[]
   claims      Claim[]
   attachments PolicyAttachment[]
+  deliveryEvents DeliveryEvent[]
 
   @@unique([orgId, number])
   @@index([status])
@@ -495,4 +515,44 @@ model Insurer {
   @@index([orgId])
 }
 
+
+
+// ==================== ENTREGAS (integração TRE) ====================
+// Histórico de status de entrega recebidos do TRE (idempotente por eventId).
+model DeliveryEvent {
+  id          String   @id @default(cuid())
+  orgId       String
+  policyId    String
+  eventId     String   @unique
+  status      String
+  occurredAt  DateTime
+  registeredBy String?
+  note        String?
+  reason      String?
+  proofUrl    String?
+  partialDelivered Int?
+  partialTotal     Int?
+  createdAt   DateTime @default(now())
+
+  policy Policy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  @@index([policyId])
+  @@index([orgId])
+}
+
+// Log de integração visível somente ao OWNER da plataforma (sem segredos).
+model IntegrationLog {
+  id         String   @id @default(cuid())
+  orgId      String?
+  direction  String   // OUT (Synapse->TRE) | IN (TRE->Synapse)
+  endpoint   String
+  ref        String?
+  ok         Boolean
+  statusCode Int?
+  message    String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([orgId])
+}
 

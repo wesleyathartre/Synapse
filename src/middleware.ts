@@ -34,6 +34,7 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith('/api/auth') ||
     pathname.startsWith('/api/public') ||
     pathname.startsWith('/api/cron') ||
+    pathname.startsWith('/api/integrations/tre/webhook') ||
     pathname.startsWith('/api/sdr/webhook') ||
     pathname.startsWith('/api/sdr/web')
   ) {

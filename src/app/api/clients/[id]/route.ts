@@ -11,7 +11,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       deals: { orderBy: { createdAt: 'desc' } },
       policies: {
         orderBy: { endDate: 'asc' },
-        include: { _count: { select: { attachments: true } } },
+        include: {
+          _count: { select: { attachments: true } },
+          deliveryEvents: { orderBy: { occurredAt: 'desc' }, take: 10 },
+        },
       },
       boletos: { orderBy: { dueDate: 'asc' } },
       claims: { orderBy: { createdAt: 'desc' } },

@@ -7,7 +7,7 @@ import { WhatsAppOrderModal } from '@/components/WhatsAppOrderModal';
 import { money, moneyShort, formatDate, cx } from '@/lib/format';
 import { STAGES } from '@/lib/constants';
 import { useProducts } from '@/contexts/ProductsContext';
-import { useSegment } from '@/contexts/AuthContext';
+import { useSegment, useAuth } from '@/contexts/AuthContext';
 
 interface Deal {
   id: string;
@@ -31,6 +31,9 @@ interface ClientOpt {
   id: string;
   name: string;
   phone: string;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
 }
 
 const emptyForm = (defaultProduct = 'AUTO') => ({
@@ -72,12 +75,22 @@ const emptyWinForm = (isSeguros = true) => ({
   installments: '1',
   generateBoletos: true,
   firstDueDate: plusDaysStr(30),
+  deliveryMode: 'ENTREGA',
+  deliveryAddress: '',
+  deliveryCity: '',
+  deliveryState: '',
+  deliveryZip: '',
+  deliveryWindow: '',
+  deliveryDate: plusDaysStr(2),
+  deliveryNotes: '',
 });
 
 export default function FunilPage() {
   const { map: PRODUCTS, groups: PRODUCT_GROUPS, defaultProductCode } = useProducts();
+  const { org } = useAuth();
   const labels = useSegment();
   const isSeguros = labels.code === 'SEGUROS';
+  const treEnabled = !isSeguros && !!org?.treEnabled;
   const [deals, setDeals] = useState<Deal[]>([]);
   const [clients, setClients] = useState<ClientOpt[]>([]);
   const [insurers, setInsurers] = useState<string[]>([]);
@@ -156,7 +169,14 @@ export default function FunilPage() {
 
   const openWin = (deal: Deal) => {
     setWinDeal(deal);
-    setWinForm({ ...emptyWinForm(isSeguros), clientId: deal.clientId || '' });
+    const cli = clients.find((c) => c.id === deal.clientId);
+    setWinForm({
+      ...emptyWinForm(isSeguros),
+      clientId: deal.clientId || '',
+      deliveryAddress: cli?.address || '',
+      deliveryCity: cli?.city || '',
+      deliveryState: cli?.state || '',
+    });
   };
 
   const handleWin = async (e: React.FormEvent) => {
@@ -169,6 +189,7 @@ export default function FunilPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...winForm,
+          deliveryMode: treEnabled ? winForm.deliveryMode : undefined,
           installments: Number(winForm.installments) || 1,
         }),
       });
@@ -176,11 +197,19 @@ export default function FunilPage() {
       if (res.ok) {
         setWinDeal(null);
         await load();
+        const delivNote = data.deliveryResult
+          ? data.deliveryResult.ok
+            ? ' Entrega enviada ao TRE.'
+            : data.deliveryResult.pending
+              ? ' Entrega aguardando sincronização com o TRE.'
+              : ` Aviso na entrega: ${data.deliveryResult.error}`
+          : '';
         setFeedback({
           type: 'ok',
           text:
             `Venda fechada! ${labels.itemSingular} ${data.policy?.number || ''} ${isSeguros ? 'criada' : 'criado'}` +
-            (data.boletos ? ` com ${data.boletos} boleto(s).` : '.'),
+            (data.boletos ? ` com ${data.boletos} boleto(s).` : '.') +
+            delivNote,
         });
       } else {
         setFeedback({ type: 'err', text: data.error || 'Erro ao fechar a venda.' });
@@ -625,6 +654,61 @@ export default function FunilPage() {
               <Field label="1º vencimento">
                 <Input type="date" value={winForm.firstDueDate} onChange={(e) => setWinForm({ ...winForm, firstDueDate: e.target.value })} />
               </Field>
+            )}
+
+            {treEnabled && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-700 uppercase tracking-wide">Logística / Entrega (TRE)</span>
+                  <div className="flex gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setWinForm({ ...winForm, deliveryMode: 'ENTREGA' })}
+                      className={`px-2.5 py-1 rounded-lg font-semibold ${winForm.deliveryMode === 'ENTREGA' ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}
+                    >
+                      Entrega via TRE
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWinForm({ ...winForm, deliveryMode: 'RETIRADA' })}
+                      className={`px-2.5 py-1 rounded-lg font-semibold ${winForm.deliveryMode === 'RETIRADA' ? 'bg-slate-800 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}
+                    >
+                      Retirada no local
+                    </button>
+                  </div>
+                </div>
+                {winForm.deliveryMode === 'ENTREGA' && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="md:col-span-2">
+                      <Field label="Endereço de entrega *">
+                        <Input value={winForm.deliveryAddress} onChange={(e) => setWinForm({ ...winForm, deliveryAddress: e.target.value })} placeholder="Rua, número, bairro" required />
+                      </Field>
+                    </div>
+                    <Field label="Cidade *">
+                      <Input value={winForm.deliveryCity} onChange={(e) => setWinForm({ ...winForm, deliveryCity: e.target.value })} required />
+                    </Field>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Field label="UF *">
+                        <Input maxLength={2} value={winForm.deliveryState} onChange={(e) => setWinForm({ ...winForm, deliveryState: e.target.value.toUpperCase() })} placeholder="SP" required />
+                      </Field>
+                      <Field label="CEP">
+                        <Input value={winForm.deliveryZip} onChange={(e) => setWinForm({ ...winForm, deliveryZip: e.target.value })} />
+                      </Field>
+                    </div>
+                    <Field label="Data prevista">
+                      <Input type="date" value={winForm.deliveryDate} onChange={(e) => setWinForm({ ...winForm, deliveryDate: e.target.value })} />
+                    </Field>
+                    <Field label="Janela / horário">
+                      <Input value={winForm.deliveryWindow} onChange={(e) => setWinForm({ ...winForm, deliveryWindow: e.target.value })} placeholder="Ex.: Manhã 08h-12h" />
+                    </Field>
+                    <div className="md:col-span-2">
+                      <Field label="Observação para o motorista">
+                        <Input value={winForm.deliveryNotes} onChange={(e) => setWinForm({ ...winForm, deliveryNotes: e.target.value })} placeholder="Ex.: Portaria 2, falar com Marcos" />
+                      </Field>
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
 
             <div className="flex justify-end gap-2 pt-2">
