@@ -11,6 +11,7 @@
 import { prisma } from '@/lib/prisma';
 import { chat, llmConfigured } from '@/lib/llm';
 import { ACTIVE_POLICY_STATUSES, todayBounds } from '@/lib/domain-rules';
+import { normalizeSegment, type SegmentCode } from '@/lib/segment';
 
 type Scope = { orgId?: string; ownerId?: string };
 
@@ -28,7 +29,15 @@ interface Context {
   overview: string;    // resumo determinístico (fallback sem IA)
 }
 
-export async function buildContext(where: Scope): Promise<Context> {
+export async function buildContext(where: Scope, explicitSegment?: SegmentCode, orgId?: string): Promise<Context> {
+  const targetOrgId = orgId || where.orgId;
+  let segment: SegmentCode = explicitSegment || 'SEGUROS';
+  if (!explicitSegment && targetOrgId) {
+    const org = await prisma.organization.findUnique({ where: { id: targetOrgId }, select: { segment: true } });
+    segment = normalizeSegment(org?.segment);
+  }
+  const isSeguros = segment === 'SEGUROS';
+
   const now = new Date();
   const { startOfToday } = todayBounds(now);
   const in7 = daysFromNow(7);
@@ -120,21 +129,37 @@ export async function buildContext(where: Scope): Promise<Context> {
     );
   }
   lines.push('');
-  lines.push('== CLIENTES & APÓLICES ==');
-  lines.push(`Total de clientes: ${clientsTotal}`);
-  lines.push(`Apólices ativas: ${policiesActive}`);
-  lines.push(`Prêmio somado (ativas): ${brl(premiumAgg._sum.premium || 0)}`);
-  lines.push(`Comissão somada (ativas): ${brl(premiumAgg._sum.commission || 0)}`);
-  if (expiringPolicies.length) {
-    lines.push('Apólices vencendo em até 30 dias (nº | cliente | produto | vencimento | prêmio):');
-    expiringPolicies.forEach((p) =>
-      lines.push(`  - ${p.number} | ${p.clientName} | ${p.product} | ${fmtDate(p.endDate)} | ${brl(p.premium)}`),
-    );
+  if (isSeguros) {
+    lines.push('== CLIENTES & APÓLICES ==');
+    lines.push(`Total de clientes: ${clientsTotal}`);
+    lines.push(`Apólices ativas: ${policiesActive}`);
+    lines.push(`Prêmio somado (ativas): ${brl(premiumAgg._sum.premium || 0)}`);
+    lines.push(`Comissão somada (ativas): ${brl(premiumAgg._sum.commission || 0)}`);
+    if (expiringPolicies.length) {
+      lines.push('Apólices vencendo em até 30 dias (nº | cliente | produto | vencimento | prêmio):');
+      expiringPolicies.forEach((p) =>
+        lines.push(`  - ${p.number} | ${p.clientName} | ${p.product} | ${fmtDate(p.endDate)} | ${brl(p.premium)}`),
+      );
+    }
+  } else {
+    lines.push('== CLIENTES & PEDIDOS ==');
+    lines.push(`Total de clientes: ${clientsTotal}`);
+    lines.push(`Pedidos ativos: ${policiesActive}`);
+    lines.push(`Valor vendido somado (ativos): ${brl(premiumAgg._sum.premium || 0)}`);
+    if (expiringPolicies.length) {
+      lines.push('Pedidos com recompra prevista em até 30 dias (nº | cliente | produto | data | valor):');
+      expiringPolicies.forEach((p) =>
+        lines.push(`  - ${p.number} | ${p.clientName} | ${p.product} | ${fmtDate(p.endDate)} | ${brl(p.premium)}`),
+      );
+    }
   }
   lines.push('');
   lines.push('== BOLETOS ==');
   lines.push(`Pendentes: ${boletosPendCount} (${brl(boletosPendSum._sum.amount || 0)})`);
   lines.push(`Vencidos: ${overdueCount} (${brl(overdueSum._sum.amount || 0)})`);
+  if (!isSeguros) {
+    lines.push(`Total a receber (em aberto): ${brl((boletosPendSum._sum.amount || 0) + (overdueSum._sum.amount || 0))}`);
+  }
   if (dueThisWeek.length) {
     lines.push('Vencendo nos próximos 7 dias (cliente | descrição | valor | vencimento):');
     dueThisWeek.forEach((b) =>
@@ -145,46 +170,71 @@ export async function buildContext(where: Scope): Promise<Context> {
   lines.push('== FUNIL / OPORTUNIDADES ==');
   lines.push(`Oportunidades abertas: ${dealsOpen}`);
   lines.push(`Por etapa: ${byStage || '—'}`);
-  lines.push(`Valor segurado em aberto: ${brl(dealsValueAgg._sum.value || 0)}`);
-  lines.push(`Prêmio em aberto: ${brl(dealsValueAgg._sum.premium || 0)}`);
-  lines.push(`Comissão potencial: ${brl(dealsValueAgg._sum.commission || 0)}`);
+  if (isSeguros) {
+    lines.push(`Valor segurado em aberto: ${brl(dealsValueAgg._sum.value || 0)}`);
+    lines.push(`Prêmio em aberto: ${brl(dealsValueAgg._sum.premium || 0)}`);
+    lines.push(`Comissão potencial: ${brl(dealsValueAgg._sum.commission || 0)}`);
+  } else {
+    lines.push(`Valor em aberto no funil: ${brl(dealsValueAgg._sum.premium || 0)}`);
+  }
   lines.push('');
   lines.push('== TAREFAS ==');
   lines.push(`Pendentes: ${pendingTasks} (atrasadas: ${overdueTasks})`);
 
   const text = lines.join('\n');
 
-  const overview = [
-    `📊 Resumo da sua base (${fmtDate(now)}):`,
-    `• ${leadsTotal} leads (${byTemp || '—'})`,
-    `• ${clientsTotal} clientes · ${policiesActive} apólices ativas · prêmio ${brl(premiumAgg._sum.premium || 0)}`,
-    `• Boletos: ${boletosPendCount} pendentes (${brl(boletosPendSum._sum.amount || 0)}), ${overdueCount} vencidos`,
-    `• ${dueThisWeek.length} boleto(s) vencendo em 7 dias · ${expiringPolicies.length} apólice(s) a renovar em 30 dias`,
-    `• Funil: ${dealsOpen} oportunidades abertas · comissão potencial ${brl(dealsValueAgg._sum.commission || 0)}`,
-    `• Tarefas: ${pendingTasks} pendentes (${overdueTasks} atrasadas)`,
-  ].join('\n');
+  const overview = isSeguros
+    ? [
+        `📊 Resumo da sua base (${fmtDate(now)}):`,
+        `• ${leadsTotal} leads (${byTemp || '—'})`,
+        `• ${clientsTotal} clientes · ${policiesActive} apólices ativas · prêmio ${brl(premiumAgg._sum.premium || 0)}`,
+        `• Boletos: ${boletosPendCount} pendentes (${brl(boletosPendSum._sum.amount || 0)}), ${overdueCount} vencidos`,
+        `• ${dueThisWeek.length} boleto(s) vencendo em 7 dias · ${expiringPolicies.length} apólice(s) a renovar em 30 dias`,
+        `• Funil: ${dealsOpen} oportunidades abertas · comissão potencial ${brl(dealsValueAgg._sum.commission || 0)}`,
+        `• Tarefas: ${pendingTasks} pendentes (${overdueTasks} atrasadas)`,
+      ].join('\n')
+    : [
+        `📊 Resumo da sua base (${fmtDate(now)}):`,
+        `• ${leadsTotal} leads (${byTemp || '—'})`,
+        `• ${clientsTotal} clientes · ${policiesActive} pedidos ativos · valor vendido ${brl(premiumAgg._sum.premium || 0)}`,
+        `• Boletos: ${boletosPendCount} pendentes (${brl(boletosPendSum._sum.amount || 0)}), ${overdueCount} vencidos`,
+        `• ${dueThisWeek.length} boleto(s) vencendo em 7 dias · ${expiringPolicies.length} pedido(s) com recompra em 30 dias`,
+        `• Funil: ${dealsOpen} oportunidades abertas · valor em aberto ${brl(dealsValueAgg._sum.premium || 0)}`,
+        `• Tarefas: ${pendingTasks} pendentes (${overdueTasks} atrasadas)`,
+      ].join('\n');
 
   return { text, overview };
 }
 
-const SYSTEM_PROMPT = `Você é o assistente do Synapse CRM, um CRM para corretores de seguros.
+function getSystemPrompt(isSeguros: boolean): string {
+  const roleDesc = isSeguros
+    ? 'Você é o assistente do Synapse CRM, um CRM para corretores de seguros.'
+    : 'Você é o assistente do Synapse CRM, um CRM comercial B2B e financeiro.';
+  return `${roleDesc}
 Responda SEMPRE em português do Brasil, de forma direta e objetiva.
 Regras invioláveis:
 - Responda SOMENTE com base nos DADOS fornecidos abaixo. Não invente números, nomes ou datas.
 - Se a informação pedida não estiver nos dados, diga claramente que não há essa informação na base.
 - Use os valores exatos (moeda em R$) que aparecem nos dados.
 - Seja conciso: use frases curtas ou bullets. Não repita todos os dados, responda o que foi perguntado.`;
+}
 
 export interface AssistantAnswer {
   answer: string;
   usedAI: boolean;
 }
 
-export async function answerQuestion(question: string, where: Scope): Promise<AssistantAnswer> {
-  const { text, overview } = await buildContext(where);
+export async function answerQuestion(question: string, where: Scope, orgId?: string): Promise<AssistantAnswer> {
+  const targetOrgId = orgId || where.orgId;
+  let segment: SegmentCode = 'SEGUROS';
+  if (targetOrgId) {
+    const org = await prisma.organization.findUnique({ where: { id: targetOrgId }, select: { segment: true } });
+    segment = normalizeSegment(org?.segment);
+  }
+  const { text, overview } = await buildContext(where, segment, targetOrgId);
 
   if (llmConfigured()) {
-    const result = await chat(SYSTEM_PROMPT, `PERGUNTA DO USUÁRIO: ${question}\n\nDADOS ATUAIS DA BASE:\n${text}`);
+    const result = await chat(getSystemPrompt(segment === 'SEGUROS'), `PERGUNTA DO USUÁRIO: ${question}\n\nDADOS ATUAIS DA BASE:\n${text}`);
     if (result) return { answer: result.text, usedAI: true };
   }
 

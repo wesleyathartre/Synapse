@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { Card, Button, Badge } from '@/components/ui';
 import { Sparkles, Send, Loader2, User2 } from 'lucide-react';
+import { useSegment } from '@/contexts/AuthContext';
 
 interface Msg {
   role: 'user' | 'assistant';
@@ -10,7 +11,7 @@ interface Msg {
   usedAI?: boolean;
 }
 
-const SUGGESTIONS = [
+const SUGGESTIONS_SEGUROS = [
   'Quais boletos vencem nos próximos 7 dias?',
   'Quantos leads quentes eu tenho e quais são?',
   'Qual o total de prêmio das apólices ativas?',
@@ -18,7 +19,17 @@ const SUGGESTIONS = [
   'Resuma minha carteira hoje.',
 ];
 
+const SUGGESTIONS_INDUSTRIA = [
+  'Quais boletos vencem nos próximos 7 dias?',
+  'Quantos leads quentes eu tenho e quais são?',
+  'Qual o valor vendido nos pedidos ativos?',
+  'Tenho pedidos com recompra prevista este mês?',
+  'Resuma minha carteira hoje.',
+];
+
 export default function AssistentePage() {
+  const labels = useSegment();
+  const SUGGESTIONS = labels.code === 'SEGUROS' ? SUGGESTIONS_SEGUROS : SUGGESTIONS_INDUSTRIA;
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);

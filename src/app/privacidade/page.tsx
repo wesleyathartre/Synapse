@@ -31,8 +31,8 @@ export default function PrivacidadePage() {
           <section>
             <h2 className="text-lg font-bold text-slate-800">1. Quem somos (Controlador)</h2>
             <p>
-              O Synapse CRM é uma plataforma de gestão comercial destinada a corretores de seguros. Para fins da LGPD,
-              o corretor/empresa usuária atua como <strong>controlador</strong> dos dados de seus clientes, e o
+              O Synapse CRM é uma plataforma de gestão comercial e financeira destinada a empresas e equipes de vendas. Para fins da LGPD,
+              a empresa usuária atua como <strong>controlador</strong> dos dados de seus clientes, e o
               Synapse CRM como <strong>operador</strong>, tratando dados conforme as instruções do usuário.
             </p>
           </section>
@@ -41,7 +41,7 @@ export default function PrivacidadePage() {
             <h2 className="text-lg font-bold text-slate-800">2. Dados que coletamos</h2>
             <ul className="list-disc pl-5 space-y-1">
               <li><strong>Cadastro:</strong> nome, e-mail, telefone e senha (armazenada de forma criptografada).</li>
-              <li><strong>Uso do CRM:</strong> leads, clientes, oportunidades, apólices e tarefas que você registra.</li>
+              <li><strong>Uso do CRM:</strong> leads, clientes, oportunidades, pedidos, contratos e tarefas que você registra.</li>
               <li><strong>Registros técnicos:</strong> data/hora de acesso, endereço IP e navegador, para segurança e auditoria.</li>
             </ul>
           </section>

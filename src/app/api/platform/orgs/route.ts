@@ -86,8 +86,8 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  // Onboarding em 1 clique: semeia produtos + seguradoras para SEGUROS (outros segmentos ficam limpos até o catálogo próprio).
-  const catalog = segment === 'SEGUROS' ? await seedOrgCatalog(org.id) : { products: 0, insurers: 0 };
+  // Onboarding em 1 clique: semeia catálogo inicial de acordo com o segmento.
+  const catalog = await seedOrgCatalog(org.id, segment);
 
   await audit({
     action: 'PLATFORM_CREATE_ORG',

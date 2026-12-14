@@ -6,6 +6,7 @@ import { Modal, Field, Input, Select, Button, Badge } from '@/components/ui';
 import { money, moneyShort, formatDate, cx } from '@/lib/format';
 import { STAGES } from '@/lib/constants';
 import { useProducts } from '@/contexts/ProductsContext';
+import { useSegment } from '@/contexts/AuthContext';
 
 interface Deal {
   id: string;
@@ -29,11 +30,11 @@ interface ClientOpt {
   phone: string;
 }
 
-const emptyForm = () => ({
+const emptyForm = (defaultProduct = 'AUTO') => ({
   clientId: '',
   clientName: '',
   clientPhone: '',
-  product: 'AUTO',
+  product: defaultProduct,
   stage: 'NOVO',
   premium: '',
   value: '',
@@ -53,12 +54,12 @@ const plusOneYearStr = () => {
   d.setFullYear(d.getFullYear() + 1);
   return d.toISOString().slice(0, 10);
 };
-const emptyWinForm = () => ({
+const emptyWinForm = (isSeguros = true) => ({
   clientId: '',
   insurer: '',
   number: '',
   startDate: todayStr(),
-  endDate: plusOneYearStr(),
+  endDate: isSeguros ? plusOneYearStr() : plusDaysStr(30),
   paymentType: 'UNICO',
   installments: '1',
   generateBoletos: true,
@@ -66,13 +67,15 @@ const emptyWinForm = () => ({
 });
 
 export default function FunilPage() {
-  const { map: PRODUCTS, groups: PRODUCT_GROUPS } = useProducts();
+  const { map: PRODUCTS, groups: PRODUCT_GROUPS, defaultProductCode } = useProducts();
+  const labels = useSegment();
+  const isSeguros = labels.code === 'SEGUROS';
   const [deals, setDeals] = useState<Deal[]>([]);
   const [clients, setClients] = useState<ClientOpt[]>([]);
   const [insurers, setInsurers] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState(emptyForm());
+  const [form, setForm] = useState(() => emptyForm(defaultProductCode));
   const [saving, setSaving] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [overStage, setOverStage] = useState<string | null>(null);
@@ -143,7 +146,7 @@ export default function FunilPage() {
 
   const openWin = (deal: Deal) => {
     setWinDeal(deal);
-    setWinForm({ ...emptyWinForm(), clientId: deal.clientId || '' });
+    setWinForm({ ...emptyWinForm(isSeguros), clientId: deal.clientId || '' });
   };
 
   const handleWin = async (e: React.FormEvent) => {
@@ -166,7 +169,7 @@ export default function FunilPage() {
         setFeedback({
           type: 'ok',
           text:
-            `Venda fechada! Apólice ${data.policy?.number || ''} criada` +
+            `Venda fechada! ${labels.itemSingular} ${data.policy?.number || ''} ${isSeguros ? 'criada' : 'criado'}` +
             (data.boletos ? ` com ${data.boletos} boleto(s).` : '.'),
         });
       } else {
@@ -188,7 +191,7 @@ export default function FunilPage() {
       });
       if (res.ok) {
         setShowForm(false);
-        setForm(emptyForm());
+        setForm(emptyForm(defaultProductCode));
         load();
       } else {
         const err = await res.json().catch(() => ({}));
@@ -237,7 +240,7 @@ export default function FunilPage() {
               : `${openDeals.length} em andamento · ${wonDeals.length} ganhas · ${money(totalPipeline)} em pipeline`}
           </p>
         </div>
-        <Button onClick={() => setShowForm(true)}>
+        <Button onClick={() => { setForm(emptyForm(defaultProductCode)); setShowForm(true); }}>
           <Plus size={18} /> Nova oportunidade
         </Button>
       </div>
@@ -336,7 +339,7 @@ export default function FunilPage() {
                               <div className="flex items-center gap-1 shrink-0">
                                 <button
                                   type="button"
-                                  title="Fechar venda (gerar apólice)"
+                                  title={labels.winActionTitle}
                                   onClick={(e) => { e.stopPropagation(); openWin(deal); }}
                                   className="text-slate-300 hover:text-emerald-600 transition-colors"
                                 >
@@ -421,12 +424,14 @@ export default function FunilPage() {
                 ))}
               </Select>
             </Field>
-            <Field label="Prêmio (R$)">
+            <Field label={labels.dealValueField}>
               <Input type="number" step="0.01" value={form.premium} onChange={(e) => setForm({ ...form, premium: e.target.value })} placeholder="0,00" />
             </Field>
-            <Field label="Comissão (R$)">
-              <Input type="number" step="0.01" value={form.commission} onChange={(e) => setForm({ ...form, commission: e.target.value })} placeholder="0,00" />
-            </Field>
+            {isSeguros && (
+              <Field label="Comissão (R$)">
+                <Input type="number" step="0.01" value={form.commission} onChange={(e) => setForm({ ...form, commission: e.target.value })} placeholder="0,00" />
+              </Field>
+            )}
             <Field label="Probabilidade (%)">
               <Input type="number" min="0" max="100" value={form.probability} onChange={(e) => setForm({ ...form, probability: e.target.value })} />
             </Field>
@@ -446,18 +451,19 @@ export default function FunilPage() {
         </form>
       </Modal>
 
-      {/* Modal fechar venda (gera apólice) */}
+      {/* Modal fechar venda */}
       <Modal
         open={!!winDeal}
         onClose={() => setWinDeal(null)}
-        title="Fechar venda e gerar apólice"
+        title={labels.winActionTitle}
         icon={<Trophy size={18} className="text-emerald-600" />}
       >
         {winDeal && (
           <form onSubmit={handleWin} className="space-y-4">
             <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
               <span className="font-semibold text-slate-800">{winDeal.clientName}</span> ·{' '}
-              {PRODUCTS[winDeal.product]?.label || winDeal.product} · Prêmio {money(winDeal.premium)} · Comissão {money(winDeal.commission)}
+              {PRODUCTS[winDeal.product]?.label || winDeal.product} · {labels.dealValueLabel} {money(winDeal.premium)}
+              {isSeguros && ` · Comissão ${money(winDeal.commission)}`}
             </div>
 
             {!winDeal.clientId && (
@@ -470,19 +476,19 @@ export default function FunilPage() {
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Field label="Seguradora">
+              <Field label={isSeguros ? 'Seguradora' : 'Fornecedor (opcional)'}>
                 <Select value={winForm.insurer} onChange={(e) => setWinForm({ ...winForm, insurer: e.target.value })}>
-                  <option value="">Selecione...</option>
+                  <option value="">{isSeguros ? 'Selecione...' : 'Direto / fábrica própria'}</option>
                   {insurers.map((name) => <option key={name} value={name}>{name}</option>)}
                 </Select>
               </Field>
-              <Field label="Nº da apólice (deixe vazio p/ gerar)">
+              <Field label={isSeguros ? 'Nº da apólice (deixe vazio p/ gerar)' : 'Nº do pedido (deixe vazio p/ gerar)'}>
                 <Input value={winForm.number} onChange={(e) => setWinForm({ ...winForm, number: e.target.value })} placeholder="Automático" />
               </Field>
-              <Field label="Início da vigência">
+              <Field label={isSeguros ? 'Início da vigência' : 'Data do pedido'}>
                 <Input type="date" value={winForm.startDate} onChange={(e) => setWinForm({ ...winForm, startDate: e.target.value })} />
               </Field>
-              <Field label="Renovação (fim)">
+              <Field label={isSeguros ? 'Renovação (fim)' : 'Previsão de recompra'}>
                 <Input type="date" value={winForm.endDate} onChange={(e) => setWinForm({ ...winForm, endDate: e.target.value })} />
               </Field>
               <Field label="Forma de pagamento">
@@ -543,7 +549,7 @@ export default function FunilPage() {
             </p>
             {deleteDeal.status === 'WON' && (
               <div className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-3">
-                Isso remove o card do funil. Caso já tenha gerado apólice/boletos, você também pode excluí-los nas telas de Apólices e Boletos.
+                Isso remove o card do funil. Caso já tenha gerado {labels.itemSingular.toLowerCase()}/boletos, você também pode excluí-los nas telas de {labels.itemPlural} e Boletos.
               </div>
             )}
             <div className="flex justify-end gap-2 pt-1">

@@ -34,18 +34,21 @@ import { Card, StatCard, Badge } from '@/components/ui';
 import { money, moneyShort, formatDate, daysUntil, cx } from '@/lib/format';
 import { STAGE_MAP, POLICY_STATUS } from '@/lib/constants';
 import { useProducts } from '@/contexts/ProductsContext';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, useSegment } from '@/contexts/AuthContext';
 
 interface DashboardData {
   kpis: {
     pipelineValue: number;
     openDeals: number;
     commissionMonth: number;
+    wonPremiumMonth?: number;
     wonMonth: number;
     leads: number;
     activePolicies: number;
     tasksToday: number;
     renewalsCount: number;
+    receivableAmount?: number;
+    receivableCount?: number;
   };
   renewals: any[];
   pipelineByStage: { stage: string; _count: number; _sum: { premium: number } }[];
@@ -65,6 +68,8 @@ interface Boleto {
 export default function DashboardPage() {
   const { map: PRODUCTS } = useProducts();
   const { user } = useAuth();
+  const labels = useSegment();
+  const isSeguros = labels.code === 'SEGUROS';
   const router = useRouter();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -176,8 +181,8 @@ export default function DashboardPage() {
           accent="brand"
         />
         <StatCard
-          label="Comissão no mês"
-          value={moneyShort(kpis.commissionMonth)}
+          label={isSeguros ? 'Comissão no mês' : 'Vendas no mês'}
+          value={moneyShort(isSeguros ? kpis.commissionMonth : (kpis.wonPremiumMonth ?? 0))}
           hint={`${kpis.wonMonth} negócios ganhos`}
           icon={<DollarSign size={20} />}
           accent="emerald"
@@ -190,16 +195,16 @@ export default function DashboardPage() {
           accent="violet"
         />
         <StatCard
-          label="Apólices ativas"
+          label={isSeguros ? 'Apólices ativas' : 'Pedidos ativos'}
           value={kpis.activePolicies}
-          hint={`${kpis.renewalsCount} renovações a vencer`}
+          hint={`${kpis.renewalsCount} ${isSeguros ? 'renovações a vencer' : 'recompras próximas'}`}
           icon={<FileText size={20} />}
           accent="sky"
         />
       </div>
 
       {/* KPIs secundários */}
-      <div className="grid grid-cols-2 gap-4 mb-6">
+      <div className={cx('grid grid-cols-2 gap-4 mb-6', !isSeguros && 'lg:grid-cols-3')}>
         <StatCard
           label="Tarefas para hoje"
           value={kpis.tasksToday}
@@ -207,8 +212,17 @@ export default function DashboardPage() {
           icon={<CheckSquare size={20} />}
           accent="amber"
         />
+        {!isSeguros && (
+          <StatCard
+            label="A receber"
+            value={moneyShort(kpis.receivableAmount ?? 0)}
+            hint={`${kpis.receivableCount ?? 0} boletos em aberto`}
+            icon={<Receipt size={20} />}
+            accent="emerald"
+          />
+        )}
         <StatCard
-          label="Renovações (30 dias)"
+          label={isSeguros ? 'Renovações (30 dias)' : 'Recompras (30 dias)'}
           value={kpis.renewalsCount}
           hint="Oportunidade de recompra"
           icon={<CalendarClock size={20} />}
@@ -217,11 +231,13 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-        {/* Comissão por mês */}
+        {/* Comissão / Vendas por mês */}
         <Card className="p-5 lg:col-span-2">
           <div className="flex items-center gap-2 mb-4">
             <TrendingUp size={18} className="text-brand-600" />
-            <h2 className="font-bold text-slate-800">Comissão ganha (últimos 6 meses)</h2>
+            <h2 className="font-bold text-slate-800">
+              {isSeguros ? 'Comissão ganha (últimos 6 meses)' : 'Valor vendido (últimos 6 meses)'}
+            </h2>
           </div>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
@@ -230,7 +246,12 @@ export default function DashboardPage() {
                 <XAxis dataKey="mes" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(v) => `${v / 1000}k`} />
                 <Tooltip formatter={(v: number) => money(v)} cursor={{ fill: '#f8fafc' }} />
-                <Bar dataKey="comissao" name="Comissão" fill="#2451eb" radius={[6, 6, 0, 0]} />
+                <Bar
+                  dataKey={isSeguros ? 'comissao' : 'premio'}
+                  name={isSeguros ? 'Comissão' : 'Valor vendido'}
+                  fill="#2451eb"
+                  radius={[6, 6, 0, 0]}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -272,7 +293,7 @@ export default function DashboardPage() {
                 <XAxis type="number" hide />
                 <YAxis type="category" dataKey="name" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} width={110} />
                 <Tooltip formatter={(v: number) => money(v)} cursor={{ fill: '#f8fafc' }} />
-                <Bar dataKey="premio" name="Prêmio" radius={[0, 6, 6, 0]}>
+                <Bar dataKey="premio" name={isSeguros ? 'Prêmio' : 'Valor'} radius={[0, 6, 6, 0]}>
                   {stageChart.map((entry, i) => (
                     <Cell key={i} fill={entry.color} />
                   ))}
@@ -282,28 +303,31 @@ export default function DashboardPage() {
           </div>
         </Card>
 
-        {/* Renovações próximas */}
+        {/* Renovações / Recompras próximas */}
         <Card className="p-5">
           <div className="flex items-center gap-2 mb-4">
             <CalendarClock size={18} className="text-red-500" />
-            <h2 className="font-bold text-slate-800">Renovações próximas</h2>
+            <h2 className="font-bold text-slate-800">
+              {isSeguros ? 'Renovações próximas' : 'Recompras próximas'}
+            </h2>
           </div>
           {data.renewals.length === 0 ? (
-            <p className="text-sm text-slate-400 text-center py-12">Nenhuma renovação nos próximos 30 dias 🎉</p>
+            <p className="text-sm text-slate-400 text-center py-12">
+              {isSeguros ? 'Nenhuma renovação nos próximos 30 dias 🎉' : 'Nenhuma recompra prevista nos próximos 30 dias 🎉'}
+            </p>
           ) : (
             <div className="divide-y divide-slate-100">
               {data.renewals.map((p) => {
                 const d = daysUntil(p.endDate);
-                const st = POLICY_STATUS[p.status] || POLICY_STATUS.ATIVA;
                 return (
                   <div key={p.id} className="flex items-center justify-between py-2.5">
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-slate-700 truncate">{p.clientName}</p>
                       <p className="text-xs text-slate-400">
-                        {PRODUCTS[p.product]?.emoji} {p.number} · vence {formatDate(p.endDate)}
+                        {PRODUCTS[p.product]?.emoji} {p.number} · {isSeguros ? 'vence' : 'recompra'} {formatDate(p.endDate)}
                       </p>
                     </div>
-                    <Badge color={d <= 7 ? 'red' : 'amber'}>{d <= 0 ? 'vencida' : `${d}d`}</Badge>
+                    <Badge color={d <= 7 ? 'red' : 'amber'}>{d <= 0 ? (isSeguros ? 'vencida' : 'no prazo') : `${d}d`}</Badge>
                   </div>
                 );
               })}

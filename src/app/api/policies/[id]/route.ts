@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ownerScope } from '@/lib/scope';
 import { toMoney, toCount } from '@/lib/validation';
+import { parseDueDate } from '@/lib/domain-rules';
 
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
   const { user, where } = await ownerScope();
@@ -9,7 +10,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   const body = await req.json().catch(() => ({}));
 
   const existing = await prisma.policy.findFirst({ where: { id: params.id, ...where }, select: { id: true } });
-  if (!existing) return NextResponse.json({ error: 'Apólice não encontrada' }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: 'Registro não encontrado' }, { status: 404 });
 
   const policy = await prisma.policy.update({
     where: { id: params.id },
@@ -19,8 +20,8 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       insurer: body.insurer,
       premium: toMoney(body.premium),
       commission: toMoney(body.commission),
-      startDate: body.startDate ? new Date(body.startDate) : undefined,
-      endDate: body.endDate ? new Date(body.endDate) : undefined,
+      startDate: body.startDate ? (parseDueDate(body.startDate) || new Date(body.startDate)) : undefined,
+      endDate: body.endDate ? (parseDueDate(body.endDate) || new Date(body.endDate)) : undefined,
       status: body.status,
       paymentType: body.paymentType || undefined,
       installments: body.installments ? toCount(body.installments) : undefined,
@@ -37,11 +38,11 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
     where: { id: params.id, ...where },
     select: { id: true, _count: { select: { claims: true } } },
   });
-  if (!existing) return NextResponse.json({ error: 'Apólice não encontrada' }, { status: 404 });
+  if (!existing) return NextResponse.json({ error: 'Registro não encontrado' }, { status: 404 });
 
   if (existing._count.claims > 0) {
     return NextResponse.json(
-      { error: `Esta apólice possui ${existing._count.claims} sinistro(s) vinculado(s) e não pode ser excluída.` },
+      { error: `Este registro possui ${existing._count.claims} sinistro(s) vinculado(s) e não pode ser excluído.` },
       { status: 409 },
     );
   }

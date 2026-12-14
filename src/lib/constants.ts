@@ -11,6 +11,21 @@ export const PRODUCT_CATEGORIES: { key: string; label: string }[] = [
   { key: 'CONSORCIOS', label: 'Consórcios' },
 ];
 
+export const INDUSTRIA_CATEGORIES: { key: string; label: string }[] = [
+  { key: 'FABRICACAO', label: 'Fabricação Própria' },
+  { key: 'REVENDA', label: 'Compra & Revenda' },
+  { key: 'SOB_MEDIDA', label: 'Sob Medida / Personalizados' },
+  { key: 'SERVICOS', label: 'Serviços / Fretes' },
+  { key: 'OUTROS', label: 'Outros' },
+];
+
+export const INDUSTRIA_PRODUCTS: Record<string, Product> = {
+  FABRICACAO_PROPRIA: { label: 'Fabricação Própria', color: '#2451eb', emoji: '📦', category: 'FABRICACAO' },
+  SOB_MEDIDA: { label: 'Sob Medida', color: '#7c3aed', emoji: '📐', category: 'SOB_MEDIDA' },
+  REVENDA_ATACADO: { label: 'Revenda / Atacado', color: '#0891b2', emoji: '🚚', category: 'REVENDA' },
+  OUTROS_ITENS: { label: 'Outros Itens', color: '#475569', emoji: '🏷️', category: 'OUTROS' },
+};
+
 type Product = { label: string; color: string; emoji: string; category: string };
 
 // Catálogo de produtos. Chave = código armazenado no banco.

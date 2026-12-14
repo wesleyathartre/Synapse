@@ -154,7 +154,7 @@ export async function POST(req: NextRequest) {
   // ── Modo AUTO: gera parcelas a partir de uma apólice ──
   if (body.fromPolicy && body.policyId) {
     const policy = await prisma.policy.findFirst({ where: { id: body.policyId, ...where } });
-    if (!policy) return NextResponse.json({ error: 'Apólice não encontrada' }, { status: 404 });
+    if (!policy) return NextResponse.json({ error: 'Registro vinculado não encontrado' }, { status: 404 });
 
     const dates = buildInstallmentDates(
       parseDueDate(body.dueDate),

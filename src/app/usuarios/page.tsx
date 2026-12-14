@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, useSegment } from '@/contexts/AuthContext';
 import { Card, Badge, Button, Input, Select, Field, Modal, Empty } from '@/components/ui';
 import { Users, Plus, Loader2, ShieldCheck, KeyRound, Power, SlidersHorizontal } from 'lucide-react';
 import { OPTIONAL_MODULES } from '@/lib/permissions';
@@ -32,6 +32,14 @@ const EMPTY_FORM: FormState = { name: '', email: '', phone: '', role: 'CORRETOR'
 export default function UsuariosPage() {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
+  const labels = useSegment();
+  const visibleModules = useMemo(
+    () =>
+      OPTIONAL_MODULES
+        .filter((m) => m.key !== 'sinistros' || labels.hasClaims)
+        .map((m) => (m.key === 'apolices' ? { ...m, label: labels.itemPlural } : m)),
+    [labels],
+  );
 
   const [users, setUsers] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -121,7 +129,7 @@ export default function UsuariosPage() {
 
   // Se a lista estiver vazia (legado), começa com tudo marcado.
   const openPermissions = (u: UserRow) => {
-    const all = OPTIONAL_MODULES.map((m) => m.key);
+    const all = visibleModules.map((m) => m.key);
     setPermSel(u.permissions && u.permissions.length > 0 ? u.permissions : all);
     setPermUser(u);
     setError('');
@@ -190,12 +198,12 @@ export default function UsuariosPage() {
                   </p>
                   <p className="text-xs text-slate-500 truncate">{u.email}</p>
                 </div>
-                <Badge color={u.role === 'ADMIN' ? 'brand' : 'slate'}>{u.role === 'ADMIN' ? 'Admin' : 'Corretor'}</Badge>
+                <Badge color={u.role === 'ADMIN' ? 'brand' : 'slate'}>{u.role === 'ADMIN' ? 'Admin' : labels.sellerSingular}</Badge>
                 <Badge color={u.active ? 'emerald' : 'red'}>{u.active ? 'Ativo' : 'Inativo'}</Badge>
                 <div className="flex items-center gap-1">
                   {u.role !== 'ADMIN' && (
                     <button
-                      title="Telas que este corretor pode acessar"
+                      title={`Telas que este ${labels.sellerSingular.toLowerCase()} pode acessar`}
                       disabled={busyId === u.id}
                       onClick={() => openPermissions(u)}
                       className="p-2 text-slate-400 hover:text-brand-600 disabled:opacity-40"
@@ -204,7 +212,7 @@ export default function UsuariosPage() {
                     </button>
                   )}
                   <button
-                    title="Alternar papel (Admin/Corretor)"
+                    title={`Alternar papel (Admin/${labels.sellerSingular})`}
                     disabled={busyId === u.id}
                     onClick={() => toggleRole(u)}
                     className="p-2 text-slate-400 hover:text-brand-600 disabled:opacity-40"
@@ -249,7 +257,7 @@ export default function UsuariosPage() {
             </Field>
             <Field label="Papel">
               <Select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as FormState['role'] })}>
-                <option value="CORRETOR">Corretor</option>
+                <option value="CORRETOR">{labels.sellerSingular}</option>
                 <option value="ADMIN">Administrador</option>
               </Select>
             </Field>
@@ -274,11 +282,11 @@ export default function UsuariosPage() {
       >
         <div className="space-y-4">
           <p className="text-sm text-slate-500">
-            Marque as telas que este corretor pode acessar. As telas de administração continuam
+            Marque as telas que este {labels.sellerSingular.toLowerCase()} pode acessar. As telas de administração continuam
             exclusivas do administrador.
           </p>
           <div className="grid grid-cols-2 gap-2">
-            {OPTIONAL_MODULES.map((m) => {
+            {visibleModules.map((m) => {
               const checked = permSel.includes(m.key);
               return (
                 <button
@@ -309,7 +317,7 @@ export default function UsuariosPage() {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setPermSel(OPTIONAL_MODULES.map((m) => m.key))}
+                onClick={() => setPermSel(visibleModules.map((m) => m.key))}
                 className="text-xs text-brand-600 hover:underline"
               >
                 Marcar todas

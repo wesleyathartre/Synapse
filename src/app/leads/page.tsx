@@ -21,26 +21,26 @@ interface Lead {
   createdAt: string;
 }
 
-const emptyForm = () => ({
+const emptyForm = (defaultInterest = 'AUTO') => ({
   name: '',
   email: '',
   phone: '',
   source: 'SITE',
-  interest: 'AUTO',
+  interest: defaultInterest,
   temp: 'MORNO',
   status: 'NOVO',
   notes: '',
 });
 
 export default function LeadsPage() {
-  const { map: PRODUCTS, groups: PRODUCT_GROUPS } = useProducts();
+  const { map: PRODUCTS, groups: PRODUCT_GROUPS, defaultProductCode } = useProducts();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingLead, setEditingLead] = useState<Lead | null>(null);
-  const [form, setForm] = useState(emptyForm());
+  const [form, setForm] = useState(() => emptyForm(defaultProductCode));
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [convertTarget, setConvertTarget] = useState<Lead | null>(null);
@@ -66,7 +66,7 @@ export default function LeadsPage() {
 
   const openCreate = () => {
     setEditingLead(null);
-    setForm(emptyForm());
+    setForm(emptyForm(defaultProductCode));
     setFormError('');
     setShowForm(true);
   };
@@ -102,7 +102,7 @@ export default function LeadsPage() {
       if (res.ok) {
         setShowForm(false);
         setEditingLead(null);
-        setForm(emptyForm());
+        setForm(emptyForm(defaultProductCode));
         setFeedback({
           type: 'ok',
           text: editingLead ? 'Lead atualizado com sucesso!' : 'Lead cadastrado com sucesso!',

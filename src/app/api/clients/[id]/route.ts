@@ -68,6 +68,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
     where: { id: params.id, ...where },
     select: {
       id: true,
+      orgId: true,
       _count: { select: { policies: true, boletos: true, claims: true } },
     },
   });
@@ -75,8 +76,10 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
 
   const { policies, boletos, claims } = existing._count;
   if (policies > 0 || boletos > 0 || claims > 0) {
+    const org = await prisma.organization.findUnique({ where: { id: existing.orgId }, select: { segment: true } });
+    const itemWord = org?.segment === 'INDUSTRIA_DISTRIBUIDORA' ? 'pedido(s)' : 'apólice(s)';
     const parts: string[] = [];
-    if (policies > 0) parts.push(`${policies} apólice(s)`);
+    if (policies > 0) parts.push(`${policies} ${itemWord}`);
     if (boletos > 0) parts.push(`${boletos} boleto(s)`);
     if (claims > 0) parts.push(`${claims} sinistro(s)`);
     return NextResponse.json(

@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useSegment } from '@/contexts/AuthContext';
 import { Plus, Search, ShieldAlert, Loader2, CalendarClock, Trash2, Pencil } from 'lucide-react';
 import { Card, Modal, Field, Input, Select, Textarea, Button, Badge, Empty, StatCard } from '@/components/ui';
 import { money, formatDate } from '@/lib/format';
@@ -40,6 +42,8 @@ const emptyForm = () => ({
 });
 
 export default function SinistrosPage() {
+  const router = useRouter();
+  const labels = useSegment();
   const [claims, setClaims] = useState<Claim[]>([]);
   const [summary, setSummary] = useState({ total: 0, open: 0, paid: 0, amount: 0 });
   const [clients, setClients] = useState<ClientOpt[]>([]);
@@ -72,8 +76,14 @@ export default function SinistrosPage() {
     setPolicies(Array.isArray(dp.data) ? dp.data : []);
   };
 
-  useEffect(() => { load(); }, [statusFilter]);
-  useEffect(() => { loadRefs(); }, []);
+  useEffect(() => {
+    if (!labels.hasClaims) router.replace('/');
+  }, [labels.hasClaims, router]);
+
+  useEffect(() => { if (labels.hasClaims) load(); }, [statusFilter, labels.hasClaims]);
+  useEffect(() => { if (labels.hasClaims) loadRefs(); }, [labels.hasClaims]);
+
+  if (!labels.hasClaims) return null;
 
   const openNew = () => { setForm(emptyForm()); setShowForm(true); };
   const openEdit = (c: Claim) => {

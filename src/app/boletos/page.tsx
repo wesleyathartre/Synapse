@@ -32,6 +32,7 @@ import {
   Empty,
 } from '@/components/ui';
 import { money, formatDate, daysUntil, cx } from '@/lib/format';
+import { useSegment } from '@/contexts/AuthContext';
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 interface ClientOpt {
@@ -135,6 +136,8 @@ const emptyForm = () => ({
 
 // ── Componente principal ──────────────────────────────────────────────────────
 export default function BoletosPage() {
+  const labels = useSegment();
+  const isSeguros = labels.code === 'SEGUROS';
   const [boletos,    setBoletos]    = useState<Boleto[]>([]);
   const [clients,    setClients]    = useState<ClientOpt[]>([]);
   const [policies,   setPolicies]   = useState<PolicyOpt[]>([]);
@@ -542,7 +545,7 @@ export default function BoletosPage() {
                 form.fromPolicy ? 'bg-white shadow-sm text-slate-800' : 'text-slate-500',
               )}
             >
-              Gerar da apólice
+              {isSeguros ? 'Gerar da apólice' : 'Gerar do pedido'}
             </button>
           </div>
 
@@ -560,7 +563,7 @@ export default function BoletosPage() {
             </Field>
 
             {form.fromPolicy ? (
-              <Field label="Apólice *">
+              <Field label={`${labels.itemSingular} *`}>
                 <Select
                   id="select-apolice"
                   value={form.policyId}
@@ -574,20 +577,20 @@ export default function BoletosPage() {
                   }}
                   required={form.fromPolicy}
                 >
-                  <option value="">Selecione a apólice...</option>
+                  <option value="">{isSeguros ? 'Selecione a apólice...' : 'Selecione o pedido...'}</option>
                   {clientPolicies.map((p) => (
                     <option key={p.id} value={p.id}>{p.number}</option>
                   ))}
                 </Select>
               </Field>
             ) : (
-              <Field label="Apólice (opcional)">
+              <Field label={`${labels.itemSingular} (opcional)`}>
                 <Select
                   id="select-apolice-opt"
                   value={form.policyId}
                   onChange={(e) => setForm({ ...form, policyId: e.target.value })}
                 >
-                  <option value="">Nenhuma</option>
+                  <option value="">{isSeguros ? 'Nenhuma' : 'Nenhum'}</option>
                   {clientPolicies.map((p) => (
                     <option key={p.id} value={p.id}>{p.number}</option>
                   ))}
@@ -601,7 +604,7 @@ export default function BoletosPage() {
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
                 required
-                placeholder="Ex: Parcela 1/12 – Consórcio Auto"
+                placeholder={isSeguros ? 'Ex: Parcela 1/12 – Consórcio Auto' : 'Ex: Parcela 1/3 – Caixas 40x30x25'}
               />
             </Field>
 
@@ -649,7 +652,7 @@ export default function BoletosPage() {
 
           {form.fromPolicy && form.policyId && (
             <div className="p-3 bg-brand-50 rounded-lg text-xs text-brand-700">
-              As parcelas serão geradas automaticamente conforme a periodicidade da apólice.
+              As parcelas serão geradas automaticamente conforme a periodicidade {isSeguros ? 'da apólice' : 'do pedido'}.
             </div>
           )}
 

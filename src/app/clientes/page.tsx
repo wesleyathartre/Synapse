@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Plus, Search, Users, Phone, Mail, MapPin, FileText, Target, Loader2, Pencil, Trash2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { Card, Modal, Field, Input, Textarea, Button, Badge, Empty } from '@/components/ui';
+import { useSegment } from '@/contexts/AuthContext';
 
 interface Client {
   id: string;
@@ -32,6 +33,8 @@ const emptyForm = () => ({
 });
 
 export default function ClientesPage() {
+  const labels = useSegment();
+  const isSeguros = labels.code === 'SEGUROS';
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -142,7 +145,9 @@ export default function ClientesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
         <div>
           <h1 className="text-2xl md:text-3xl font-bold text-slate-800">Clientes</h1>
-          <p className="text-slate-500 text-sm mt-1">Sua carteira de segurados.</p>
+          <p className="text-slate-500 text-sm mt-1">
+            {isSeguros ? 'Sua carteira de segurados.' : 'Sua carteira de clientes.'}
+          </p>
         </div>
         <Button onClick={openCreate}>
           <Plus size={18} /> Novo cliente
@@ -225,7 +230,7 @@ export default function ClientesPage() {
               </div>
               <div className="mt-3 pt-3 border-t border-slate-100 flex gap-2">
                 <Badge color="brand"><Target size={11} className="inline mr-1" />{c._count?.deals ?? 0} negócios</Badge>
-                <Badge color="emerald"><FileText size={11} className="inline mr-1" />{c._count?.policies ?? 0} apólices</Badge>
+                <Badge color="emerald"><FileText size={11} className="inline mr-1" />{c._count?.policies ?? 0} {labels.itemPlural.toLowerCase()}</Badge>
               </div>
               </Link>
             </Card>
@@ -295,7 +300,7 @@ export default function ClientesPage() {
             </p>
             {(deleteTarget._count?.policies ?? 0) > 0 && (
               <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                Este cliente possui {deleteTarget._count?.policies} apólice(s) vinculada(s) e não pode ser excluído.
+                Este cliente possui {deleteTarget._count?.policies} {labels.itemPlural.toLowerCase()} vinculado(s) e não pode ser excluído.
               </div>
             )}
             <div className="flex justify-end gap-2 pt-1">

@@ -146,7 +146,7 @@ export async function POST(req: NextRequest) {
       nextState = WEB_CONTACT_STATE;
       updatedCtx = ctx;
       botMessage =
-        'Preciso de um telefone válido com DDD para o corretor te retornar. Ex: (11) 98888-7777. Pode enviar de novo? 🙂';
+        'Preciso de um telefone válido com DDD para nossa equipe te retornar. Ex: (11) 98888-7777. Pode enviar de novo? 🙂';
     } else {
       updatedCtx = { ...ctx, phone: digits, email: email || ctx.email };
       const scored = calculateScore(updatedCtx);

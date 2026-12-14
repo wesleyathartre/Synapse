@@ -51,11 +51,11 @@ const HANDOFF_TRIGGERS = [
 // Respostas padrão (configuráveis via SdrConfig no banco)
 export const DEFAULT_MESSAGES: Record<SdrState, string> = {
   GREETING:
-    'Olá! 👋 Sou o assistente virtual da corretora. Posso fazer algumas perguntas rápidas para direcionar seu atendimento?\n\n_Se preferir, digite *atendente* para falar com uma pessoa._',
+    'Olá! 👋 Sou o assistente virtual da empresa. Posso fazer algumas perguntas rápidas para direcionar seu atendimento?\n\n_Se preferir, digite *atendente* para falar com uma pessoa._',
   IDENTIFY_INTENTION:
     'Como posso ajudar você hoje?\n\n1️⃣ Conhecer serviços/produtos\n2️⃣ Solicitar orçamento\n3️⃣ Agendar atendimento\n4️⃣ Já sou cliente\n5️⃣ Falar com uma pessoa\n\n_Digite o número da opção._',
   CAPTURE_INTEREST:
-    'Perfeito! Qual serviço ou produto você procura?\n_(Ex: seguro auto, plano de saúde, consórcio...)_',
+    'Perfeito! Qual produto ou solução você procura?',
   CAPTURE_NEED:
     'Pode me explicar brevemente o que você precisa ou qual desafio quer resolver?',
   CAPTURE_DEADLINE:

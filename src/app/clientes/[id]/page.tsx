@@ -12,6 +12,7 @@ import { Card, Badge, Empty, Modal, Field, Input, Textarea, Button } from '@/com
 import { money, formatDate } from '@/lib/format';
 import { STAGE_MAP, POLICY_STATUS, ACTIVITY_TYPES, CLAIM_STATUS, CLAIM_TYPES } from '@/lib/constants';
 import { useProducts } from '@/contexts/ProductsContext';
+import { useSegment } from '@/contexts/AuthContext';
 
 const BOLETO_STATUS: Record<string, { label: string; color: any }> = {
   PENDENTE: { label: 'Pendente', color: 'amber' },
@@ -42,6 +43,8 @@ export default function ClienteDetailPage() {
   const params = useParams();
   const router = useRouter();
   const { map: PRODUCTS } = useProducts();
+  const labels = useSegment();
+  const isSeguros = labels.code === 'SEGUROS';
   const [client, setClient] = useState<ClientDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [showEdit, setShowEdit] = useState(false);
@@ -152,6 +155,7 @@ export default function ClienteDetailPage() {
   const totalPremium = client.policies.reduce((a, p) => a + (p.premium || 0), 0);
   const totalCommission = client.policies.reduce((a, p) => a + (p.commission || 0), 0);
   const openBoletos = client.boletos.filter((b) => b.status === 'PENDENTE' || b.status === 'VENCIDO');
+  const openBoletosAmount = openBoletos.reduce((a, b) => a + (b.amount || 0), 0);
 
   return (
     <div className="p-5 md:p-8 max-w-5xl mx-auto pb-24 md:pb-8">
@@ -208,16 +212,18 @@ export default function ClienteDetailPage() {
         </div>
         <div className="grid grid-cols-3 gap-3 mt-5 pt-4 border-t border-slate-100">
           <div>
-            <p className="text-xs text-slate-500">Apólices</p>
+            <p className="text-xs text-slate-500">{labels.itemPlural}</p>
             <p className="text-lg font-bold text-slate-800">{client.policies.length}</p>
           </div>
           <div>
-            <p className="text-xs text-slate-500">Prêmio total</p>
+            <p className="text-xs text-slate-500">{isSeguros ? 'Prêmio total' : 'Valor vendido'}</p>
             <p className="text-lg font-bold text-slate-800">{money(totalPremium)}</p>
           </div>
           <div>
-            <p className="text-xs text-slate-500">Comissão total</p>
-            <p className="text-lg font-bold text-emerald-600">{money(totalCommission)}</p>
+            <p className="text-xs text-slate-500">{isSeguros ? 'Comissão total' : 'A receber'}</p>
+            <p className="text-lg font-bold text-emerald-600">
+              {money(isSeguros ? totalCommission : openBoletosAmount)}
+            </p>
           </div>
         </div>
       </Card>
@@ -271,7 +277,11 @@ export default function ClienteDetailPage() {
                 <div key={d.id} className="flex items-center gap-3 px-4 py-3">
                   <div className="flex-1 min-w-0">
                     <p className="font-medium text-slate-800 truncate">{prod?.emoji} {prod?.label || d.product}</p>
-                    <p className="text-xs text-slate-400">Comissão {money(d.commission)} · Prêmio {money(d.premium)}</p>
+                    <p className="text-xs text-slate-400">
+                      {isSeguros
+                        ? `Comissão ${money(d.commission)} · Prêmio ${money(d.premium)}`
+                        : `Valor ${money(d.premium)}`}
+                    </p>
                   </div>
                   <span className="text-xs font-semibold px-2 py-1 rounded-full" style={{ background: `${st.color}1a`, color: st.color }}>
                     {d.status === 'WON' ? 'Ganho' : st.label}
@@ -283,11 +293,11 @@ export default function ClienteDetailPage() {
         )}
       </section>
 
-      {/* Apólices */}
+      {/* Apólices / Pedidos */}
       <section className="mb-6">
-        <h2 className="font-bold text-slate-800 flex items-center gap-2 mb-3"><FileText size={16} className="text-brand-600" /> Apólices</h2>
+        <h2 className="font-bold text-slate-800 flex items-center gap-2 mb-3"><FileText size={16} className="text-brand-600" /> {labels.itemPlural}</h2>
         {client.policies.length === 0 ? (
-          <Card><Empty>Nenhuma apólice cadastrada.</Empty></Card>
+          <Card><Empty>{isSeguros ? 'Nenhuma apólice cadastrada.' : 'Nenhum pedido cadastrado.'}</Empty></Card>
         ) : (
           <Card className="divide-y divide-slate-100">
             {client.policies.map((p) => {
@@ -305,7 +315,8 @@ export default function ClienteDetailPage() {
                       )}
                     </p>
                     <p className="text-xs text-slate-400 flex items-center gap-1">
-                      {p.insurer || 'Sem seguradora'} · <CalendarClock size={11} /> renova {formatDate(p.endDate)} · comissão {money(p.commission)}
+                      {p.insurer || (isSeguros ? 'Sem seguradora' : 'Direto / fábrica')} · <CalendarClock size={11} />{' '}
+                      {isSeguros ? `renova ${formatDate(p.endDate)} · comissão ${money(p.commission)}` : `recompra ${formatDate(p.endDate)} · ${money(p.premium)}`}
                     </p>
                   </div>
                   <Badge color={st.color}>{st.label}</Badge>
@@ -316,8 +327,8 @@ export default function ClienteDetailPage() {
         )}
       </section>
 
-      {/* Sinistros */}
-      {client.claims && client.claims.length > 0 && (
+      {/* Sinistros (apenas SEGUROS) */}
+      {labels.hasClaims && client.claims && client.claims.length > 0 && (
         <section className="mb-6">
           <h2 className="font-bold text-slate-800 flex items-center gap-2 mb-3">
             <ShieldAlert size={16} className="text-brand-600" /> Sinistros
@@ -423,7 +434,7 @@ export default function ClienteDetailPage() {
           </p>
           {(client.policies.length > 0 || client.boletos.length > 0 || (client.claims?.length ?? 0) > 0) && (
             <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-              Este cliente possui apólices, boletos ou sinistros vinculados. Por segurança fiscal e de histórico, clientes com contratos/títulos não podem ser removidos.
+              Este cliente possui {labels.itemPlural.toLowerCase()}, boletos{labels.hasClaims ? ' ou sinistros' : ''} vinculados. Por segurança fiscal e de histórico, clientes com contratos/títulos não podem ser removidos.
             </div>
           )}
           {deleteError && (

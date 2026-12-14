@@ -17,6 +17,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ownerScope } from '@/lib/scope';
 import { rateLimit } from '@/lib/rate-limit';
+import { normalizeSegment } from '@/lib/segment';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,8 +67,11 @@ export async function GET(req: NextRequest) {
   const from = searchParams.get('from');
   const to = searchParams.get('to');
 
+  const org = await prisma.organization.findUnique({ where: { id: user.orgId }, select: { segment: true } });
+  const isSeguros = normalizeSegment(org?.segment) === 'SEGUROS';
+
   if (type === 'financeiro') {
-    // Exporta apólices da carteira ativa
+    // Exporta apólices/pedidos da carteira ativa
     const dateFilter: any = {};
     if (from) dateFilter.gte = new Date(from);
     if (to) dateFilter.lte = new Date(to);
@@ -94,32 +98,54 @@ export async function GET(req: NextRequest) {
       },
     });
 
-    const headers = [
-      'Apólice', 'Cliente', 'Produto', 'Seguradora',
-      'Prêmio (R$)', 'Comissão (R$)', 'Status',
-      'Início', 'Renovação', 'Pagamento', 'Parcelas', 'Emitida em',
-    ];
-    const rows = policies.map((p) => [
-      p.number,
-      p.clientName,
-      p.product,
-      p.insurer,
-      formatMoney(p.premium),
-      formatMoney(p.commission),
-      p.status,
-      formatDate(p.startDate),
-      formatDate(p.endDate),
-      p.paymentType,
-      p.installments,
-      formatDate(p.createdAt),
-    ]);
+    const headers = isSeguros
+      ? [
+          'Apólice', 'Cliente', 'Produto', 'Seguradora',
+          'Prêmio (R$)', 'Comissão (R$)', 'Status',
+          'Início', 'Renovação', 'Pagamento', 'Parcelas', 'Emitida em',
+        ]
+      : [
+          'Pedido', 'Cliente', 'Produto', 'Fornecedor',
+          'Valor vendido (R$)', 'Status',
+          'Data do pedido', 'Previsão de recompra', 'Pagamento', 'Parcelas', 'Emitido em',
+        ];
+    const rows = policies.map((p) =>
+      isSeguros
+        ? [
+            p.number,
+            p.clientName,
+            p.product,
+            p.insurer,
+            formatMoney(p.premium),
+            formatMoney(p.commission),
+            p.status,
+            formatDate(p.startDate),
+            formatDate(p.endDate),
+            p.paymentType,
+            p.installments,
+            formatDate(p.createdAt),
+          ]
+        : [
+            p.number,
+            p.clientName,
+            p.product,
+            p.insurer,
+            formatMoney(p.premium),
+            p.status,
+            formatDate(p.startDate),
+            formatDate(p.endDate),
+            p.paymentType,
+            p.installments,
+            formatDate(p.createdAt),
+          ],
+    );
 
     const csv = toCSV(headers, rows);
     return new NextResponse(csv, {
       status: 200,
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="synapse-apolices-${Date.now()}.csv"`,
+        'Content-Disposition': `attachment; filename="synapse-${isSeguros ? 'apolices' : 'pedidos'}-${Date.now()}.csv"`,
       },
     });
   }
@@ -152,7 +178,7 @@ export async function GET(req: NextRequest) {
 
   const headers = [
     'Cliente', 'Descrição', 'Valor (R$)', 'Vencimento',
-    'Status', 'Pago em', 'Apólice', 'Origem', 'Código de barras', 'Observações',
+    'Status', 'Pago em', isSeguros ? 'Apólice' : 'Pedido', 'Origem', 'Código de barras', 'Observações',
   ];
   const rows = boletos.map((b) => [
     b.clientName,

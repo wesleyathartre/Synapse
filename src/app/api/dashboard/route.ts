@@ -23,6 +23,7 @@ export async function GET() {
     pipelineByStage,
     dealsByProduct,
     wonByMonth,
+    receivableBoletos,
   ] = await Promise.all([
     // Oportunidades abertas + soma do pipeline
     prisma.deal.aggregate({
@@ -71,6 +72,12 @@ export async function GET() {
       where: { ...where, status: 'WON' },
       select: { updatedAt: true, commission: true, premium: true },
     }),
+    // Boletos em aberto (a receber + vencidos)
+    prisma.boleto.aggregate({
+      where: { ...where, status: { in: ['PENDENTE', 'VENCIDO'] } },
+      _count: true,
+      _sum: { amount: true },
+    }),
   ]);
 
   // Agrega ganhas por mês (últimos 6 meses)
@@ -96,11 +103,14 @@ export async function GET() {
       pipelineValue: openDeals._sum.premium || 0,
       openDeals: openDeals._count || 0,
       commissionMonth: wonThisMonth._sum.commission || 0,
+      wonPremiumMonth: wonThisMonth._sum.premium || 0,
       wonMonth: wonThisMonth._count || 0,
       leads: leadsCount,
       activePolicies,
       tasksToday,
       renewalsCount: renewals.length,
+      receivableAmount: receivableBoletos._sum.amount || 0,
+      receivableCount: receivableBoletos._count || 0,
     },
     renewals,
     pipelineByStage,

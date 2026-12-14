@@ -14,6 +14,7 @@ import {
 import { Wallet, DollarSign, FileText, TrendingUp, CheckCircle2, Clock, AlertTriangle, Building2, Loader2, Download } from 'lucide-react';
 import { Card, StatCard, Empty, Button } from '@/components/ui';
 import { money, moneyShort } from '@/lib/format';
+import { useSegment } from '@/contexts/AuthContext';
 
 interface FinanceData {
   totals: {
@@ -36,6 +37,8 @@ interface FinanceData {
 }
 
 export default function FinanceiroPage() {
+  const labels = useSegment();
+  const isSeguros = labels.code === 'SEGUROS';
   const [data, setData] = useState<FinanceData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -54,7 +57,7 @@ export default function FinanceiroPage() {
   }
 
   const { totals, boletos, byInsurer, byMonth } = data;
-  const maxCommission = Math.max(1, ...byInsurer.map((i) => i.commission));
+  const maxBySupplier = Math.max(1, ...byInsurer.map((i) => (isSeguros ? i.commission : i.premium)));
 
   return (
     <div className="p-5 md:p-8 max-w-7xl mx-auto pb-24 md:pb-8">
@@ -63,7 +66,11 @@ export default function FinanceiroPage() {
           <h1 className="text-2xl md:text-3xl font-bold text-slate-800 flex items-center gap-2">
             <Wallet className="text-brand-600" /> Financeiro
           </h1>
-          <p className="text-slate-500 text-sm mt-1">Comissões, prêmios e situação dos boletos da sua carteira.</p>
+          <p className="text-slate-500 text-sm mt-1">
+            {isSeguros
+              ? 'Comissões, prêmios e situação dos boletos da sua carteira.'
+              : 'Valor vendido, valores a receber e situação dos boletos.'}
+          </p>
         </div>
         <Button
           id="btn-exportar-financeiro"
@@ -75,36 +82,69 @@ export default function FinanceiroPage() {
       </div>
 
       {/* KPIs principais */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-        <StatCard
-          label="Comissão da carteira"
-          value={moneyShort(totals.commission)}
-          hint={`${totals.policies} apólices ativas`}
-          icon={<DollarSign size={20} />}
-          accent="emerald"
-        />
-        <StatCard
-          label="Prêmio da carteira"
-          value={moneyShort(totals.premium)}
-          hint="Total que os clientes pagam"
-          icon={<FileText size={20} />}
-          accent="brand"
-        />
-        <StatCard
-          label="Comissão no mês"
-          value={moneyShort(totals.commissionMonth)}
-          hint="Apólices emitidas no mês"
-          icon={<TrendingUp size={20} />}
-          accent="violet"
-        />
-        <StatCard
-          label="Prêmio no mês"
-          value={moneyShort(totals.premiumMonth)}
-          hint="Emitido neste mês"
-          icon={<Wallet size={20} />}
-          accent="sky"
-        />
-      </div>
+      {isSeguros ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+          <StatCard
+            label="Comissão da carteira"
+            value={moneyShort(totals.commission)}
+            hint={`${totals.policies} apólices ativas`}
+            icon={<DollarSign size={20} />}
+            accent="emerald"
+          />
+          <StatCard
+            label="Prêmio da carteira"
+            value={moneyShort(totals.premium)}
+            hint="Total que os clientes pagam"
+            icon={<FileText size={20} />}
+            accent="brand"
+          />
+          <StatCard
+            label="Comissão no mês"
+            value={moneyShort(totals.commissionMonth)}
+            hint="Apólices emitidas no mês"
+            icon={<TrendingUp size={20} />}
+            accent="violet"
+          />
+          <StatCard
+            label="Prêmio no mês"
+            value={moneyShort(totals.premiumMonth)}
+            hint="Emitido neste mês"
+            icon={<Wallet size={20} />}
+            accent="sky"
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+          <StatCard
+            label="Valor vendido (carteira)"
+            value={moneyShort(totals.premium)}
+            hint={`${totals.policies} pedidos ativos`}
+            icon={<DollarSign size={20} />}
+            accent="brand"
+          />
+          <StatCard
+            label="Valor vendido no mês"
+            value={moneyShort(totals.premiumMonth)}
+            hint="Pedidos fechados neste mês"
+            icon={<TrendingUp size={20} />}
+            accent="sky"
+          />
+          <StatCard
+            label="A receber"
+            value={moneyShort(boletos.aReceber)}
+            hint={`${boletos.aReceberCount} boletos pendentes`}
+            icon={<Clock size={20} />}
+            accent="amber"
+          />
+          <StatCard
+            label="Recebido"
+            value={moneyShort(boletos.recebido)}
+            hint={`${boletos.recebidoCount} boletos pagos`}
+            icon={<CheckCircle2 size={20} />}
+            accent="emerald"
+          />
+        </div>
+      )}
 
       {/* Boletos */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
@@ -135,11 +175,13 @@ export default function FinanceiroPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Comissão x Prêmio por mês */}
+        {/* Evolução mensal */}
         <Card className="p-5">
           <div className="flex items-center gap-2 mb-4">
             <TrendingUp size={18} className="text-brand-600" />
-            <h2 className="font-bold text-slate-800">Comissão e prêmio (últimos 6 meses)</h2>
+            <h2 className="font-bold text-slate-800">
+              {isSeguros ? 'Comissão e prêmio (últimos 6 meses)' : 'Valor vendido (últimos 6 meses)'}
+            </h2>
           </div>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
@@ -148,36 +190,43 @@ export default function FinanceiroPage() {
                 <XAxis dataKey="mes" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(v) => `${v / 1000}k`} />
                 <Tooltip formatter={(v: number) => money(v)} cursor={{ fill: '#f8fafc' }} />
-                <Legend iconType="circle" wrapperStyle={{ fontSize: 11 }} />
-                <Bar dataKey="comissao" name="Comissão" fill="#10b981" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="premio" name="Prêmio" fill="#2451eb" radius={[6, 6, 0, 0]} />
+                {isSeguros && <Legend iconType="circle" wrapperStyle={{ fontSize: 11 }} />}
+                {isSeguros && <Bar dataKey="comissao" name="Comissão" fill="#10b981" radius={[6, 6, 0, 0]} />}
+                <Bar dataKey="premio" name={isSeguros ? 'Prêmio' : 'Valor vendido'} fill="#2451eb" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </Card>
 
-        {/* Por seguradora */}
+        {/* Por seguradora / fornecedor */}
         <Card className="p-5">
           <div className="flex items-center gap-2 mb-4">
             <Building2 size={18} className="text-brand-600" />
-            <h2 className="font-bold text-slate-800">Comissão por seguradora</h2>
+            <h2 className="font-bold text-slate-800">
+              {isSeguros ? 'Comissão por seguradora' : 'Vendas por fornecedor'}
+            </h2>
           </div>
           {byInsurer.length === 0 ? (
-            <Empty>Nenhuma apólice ativa ainda</Empty>
+            <Empty>{isSeguros ? 'Nenhuma apólice ativa ainda' : 'Nenhum pedido ativo ainda'}</Empty>
           ) : (
             <div className="space-y-3">
-              {byInsurer.map((i) => (
-                <div key={i.insurer}>
-                  <div className="flex items-center justify-between text-sm mb-1">
-                    <span className="font-medium text-slate-700 truncate">{i.insurer}</span>
-                    <span className="font-bold text-slate-800 shrink-0 ml-2">{money(i.commission)}</span>
+              {byInsurer.map((i) => {
+                const metricValue = isSeguros ? i.commission : i.premium;
+                return (
+                  <div key={i.insurer}>
+                    <div className="flex items-center justify-between text-sm mb-1">
+                      <span className="font-medium text-slate-700 truncate">{i.insurer}</span>
+                      <span className="font-bold text-slate-800 shrink-0 ml-2">{money(metricValue)}</span>
+                    </div>
+                    <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                      <div className="h-full bg-brand-500 rounded-full" style={{ width: `${(metricValue / maxBySupplier) * 100}%` }} />
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      {isSeguros ? `${i.count} apólices · prêmio ${money(i.premium)}` : `${i.count} ${i.count === 1 ? 'pedido' : 'pedidos'}`}
+                    </p>
                   </div>
-                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                    <div className="h-full bg-brand-500 rounded-full" style={{ width: `${(i.commission / maxCommission) * 100}%` }} />
-                  </div>
-                  <p className="text-[11px] text-slate-400 mt-0.5">{i.count} apólices · prêmio {money(i.premium)}</p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </Card>

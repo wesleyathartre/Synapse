@@ -52,18 +52,24 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const client = await prisma.client.findFirst({ where: { id: clientId, orgId: deal.orgId } });
   if (!client) return NextResponse.json({ error: 'Cliente não encontrado' }, { status: 404 });
 
-  // Datas de vigência (padrão: hoje + 1 ano)
-  const startDate = body.startDate ? parseDueDate(body.startDate) : parseDueDate(new Date().toISOString().slice(0, 10));
-  const endDate = body.endDate
-    ? parseDueDate(body.endDate)
-    : new Date(new Date(startDate).setFullYear(startDate.getUTCFullYear() + 1));
+  const org = await prisma.organization.findUnique({ where: { id: deal.orgId }, select: { segment: true } });
+  const isSeguros = !org || org.segment === 'SEGUROS';
+  const prefix = isSeguros ? 'AP' : 'PED';
+  const itemWord = isSeguros ? 'Apólice' : 'Pedido';
 
-  // Número da apólice: automático (AP-ANO-0001), editável pelo usuário
-  const year = startDate.getFullYear();
+  // Datas de vigência / recompra (padrão: hoje + 1 ano para seguros, hoje + 30 dias para B2B)
+  const startDate = body.startDate ? parseDueDate(body.startDate) : parseDueDate(new Date().toISOString().slice(0, 10));
+  const defaultEnd = new Date(startDate);
+  if (isSeguros) defaultEnd.setUTCFullYear(defaultEnd.getUTCFullYear() + 1);
+  else defaultEnd.setUTCDate(defaultEnd.getUTCDate() + 30);
+  const endDate = body.endDate ? parseDueDate(body.endDate) : defaultEnd;
+
+  // Número automático (AP-ANO-0001 ou PED-ANO-0001), editável pelo usuário
+  const year = startDate.getUTCFullYear();
   let number = String(body.number || '').trim();
   if (!number) {
-    const count = await prisma.policy.count({ where: { orgId: deal.orgId, number: { startsWith: `AP-${year}-` } } });
-    number = `AP-${year}-${String(count + 1).padStart(4, '0')}`;
+    const count = await prisma.policy.count({ where: { orgId: deal.orgId, number: { startsWith: `${prefix}-${year}-` } } });
+    number = `${prefix}-${year}-${String(count + 1).padStart(4, '0')}`;
   }
   // Garante unicidade
   let n = 1;
@@ -94,7 +100,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         ownerId: deal.ownerId,
         paymentType,
         installments,
-        notes: `Gerada a partir da venda: ${deal.title}`,
+        notes: `${isSeguros ? 'Gerada' : 'Gerado'} a partir da venda: ${deal.title}`,
       },
     });
 
@@ -118,7 +124,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
           dealId: deal.id,
           orgId: deal.orgId,
           ownerId: deal.ownerId,
-          description: `Parcela ${i + 1}/${dates.length} — Apólice ${number}`,
+          description: `Parcela ${i + 1}/${dates.length} — ${itemWord} ${number}`,
           amount: perParcel,
           dueDate: date,
           status: 'PENDENTE',

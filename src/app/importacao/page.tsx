@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Card, Button, Badge } from '@/components/ui';
 import { cx } from '@/lib/format';
+import { useSegment } from '@/contexts/AuthContext';
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 type Entity = 'clientes' | 'apolices' | 'leads' | 'boletos';
@@ -32,56 +33,82 @@ interface ImportResult {
   total: number;
 }
 
-// ── Templates CSV ─────────────────────────────────────────────────────────────
-const TEMPLATES: Record<Entity, { header: string; example: string }> = {
-  clientes: {
-    header: 'nome,email,telefone,cpf_cnpj,data_nascimento,endereco,cidade,estado,observacoes',
-    example: 'João da Silva,joao@email.com,(11) 99999-0000,123.456.789-00,15/06/1985,Rua das Flores 100,São Paulo,SP,Cliente indicado por Maria',
-  },
-  apolices: {
-    header: 'numero_apolice,produto,seguradora,nome_cliente,email_cliente,telefone_cliente,premio,comissao,inicio_vigencia,fim_vigencia,status,observacoes',
-    example: 'PS-2024-00001,AUTO,Porto Seguro,João da Silva,joao@email.com,(11) 99999-0000,1500.00,150.00,01/01/2024,31/12/2024,ATIVA,',
-  },
-  leads: {
-    header: 'nome,email,telefone,origem,interesse,status,temperatura,observacoes',
-    example: 'Maria Oliveira,maria@email.com,(11) 98888-0000,INSTAGRAM,AUTO,NOVO,QUENTE,Veio pelo story do Instagram',
-  },
-  boletos: {
-    header: 'cpf_cnpj_cliente,descricao,valor,data_vencimento,status,linha_digitavel,observacoes',
-    example: '123.456.789-00,Parcela 1/12 - Consórcio Auto,850.00,15/01/2025,PENDENTE,,',
-  },
-};
+// ── Templates CSV por segmento ───────────────────────────────────────────────
+function getTemplates(isIndustria: boolean): Record<Entity, { header: string; example: string }> {
+  if (isIndustria) {
+    return {
+      clientes: {
+        header: 'nome,email,telefone,cpf_cnpj,data_nascimento,endereco,cidade,estado,observacoes',
+        example: 'Indústria Alfa Ltda,compras@alfa.com.br,(11) 99999-0000,12.345.678/0001-90,,Av. Industrial 100,São Paulo,SP,Compra mensal de caixas',
+      },
+      apolices: {
+        header: 'numero_pedido,produto,fornecedor,nome_cliente,email_cliente,telefone_cliente,valor,data_pedido,previsao_recompra,status,observacoes',
+        example: 'PED-2026-00001,FABRICACAO_PROPRIA,Papelão Sul,Indústria Alfa Ltda,compras@alfa.com.br,(11) 99999-0000,4500.00,01/12/2026,01/01/2027,ATIVA,',
+      },
+      leads: {
+        header: 'nome,email,telefone,origem,interesse,status,temperatura,observacoes',
+        example: 'Distribuidora Beta,contato@beta.com.br,(11) 98888-0000,INDICACAO,SOB_MEDIDA,NOVO,QUENTE,Solicitou orçamento de 2.000 caixas',
+      },
+      boletos: {
+        header: 'cpf_cnpj_cliente,descricao,valor,data_vencimento,status,linha_digitavel,observacoes',
+        example: '12.345.678/0001-90,Parcela 1/3 - Pedido PED-2026-00001,1500.00,15/01/2027,PENDENTE,,',
+      },
+    };
+  }
+  return {
+    clientes: {
+      header: 'nome,email,telefone,cpf_cnpj,data_nascimento,endereco,cidade,estado,observacoes',
+      example: 'João da Silva,joao@email.com,(11) 99999-0000,123.456.789-00,15/06/1985,Rua das Flores 100,São Paulo,SP,Cliente indicado por Maria',
+    },
+    apolices: {
+      header: 'numero_apolice,produto,seguradora,nome_cliente,email_cliente,telefone_cliente,premio,comissao,inicio_vigencia,fim_vigencia,status,observacoes',
+      example: 'PS-2024-00001,AUTO,Porto Seguro,João da Silva,joao@email.com,(11) 99999-0000,1500.00,150.00,01/01/2024,31/12/2024,ATIVA,',
+    },
+    leads: {
+      header: 'nome,email,telefone,origem,interesse,status,temperatura,observacoes',
+      example: 'Maria Oliveira,maria@email.com,(11) 98888-0000,INSTAGRAM,AUTO,NOVO,QUENTE,Veio pelo story do Instagram',
+    },
+    boletos: {
+      header: 'cpf_cnpj_cliente,descricao,valor,data_vencimento,status,linha_digitavel,observacoes',
+      example: '123.456.789-00,Parcela 1/12 - Consórcio Auto,850.00,15/01/2025,PENDENTE,,',
+    },
+  };
+}
 
-const ENTITY_CONFIG: Record<Entity, { label: string; icon: React.ReactNode; color: string; description: string }> = {
-  clientes: {
-    label: 'Clientes',
-    icon: <Users size={22} />,
-    color: 'brand',
-    description: 'Importe sua base de clientes com todos os dados de contato.',
-  },
-  apolices: {
-    label: 'Apólices',
-    icon: <FileText size={22} />,
-    color: 'emerald',
-    description: 'Importe apólices existentes. Clientes novos são criados automaticamente.',
-  },
-  leads: {
-    label: 'Leads',
-    icon: <UserPlus size={22} />,
-    color: 'amber',
-    description: 'Importe prospects e leads de outras fontes ou sistemas.',
-  },
-  boletos: {
-    label: 'Boletos',
-    icon: <Receipt size={22} />,
-    color: 'violet',
-    description: 'Importe boletos a vencer. O cliente deve existir pelo CPF/CNPJ.',
-  },
-};
+function getEntityConfig(isIndustria: boolean): Record<Entity, { label: string; icon: React.ReactNode; color: string; description: string }> {
+  return {
+    clientes: {
+      label: 'Clientes',
+      icon: <Users size={22} />,
+      color: 'brand',
+      description: 'Importe sua base de clientes com todos os dados de contato.',
+    },
+    apolices: {
+      label: isIndustria ? 'Pedidos' : 'Apólices',
+      icon: <FileText size={22} />,
+      color: 'emerald',
+      description: isIndustria
+        ? 'Importe pedidos existentes. Clientes novos são criados automaticamente.'
+        : 'Importe apólices existentes. Clientes novos são criados automaticamente.',
+    },
+    leads: {
+      label: 'Leads',
+      icon: <UserPlus size={22} />,
+      color: 'amber',
+      description: 'Importe prospects e leads de outras fontes ou sistemas.',
+    },
+    boletos: {
+      label: 'Boletos',
+      icon: <Receipt size={22} />,
+      color: 'violet',
+      description: 'Importe boletos a vencer. O cliente deve existir pelo CPF/CNPJ.',
+    },
+  };
+}
 
 // ── Download do template ──────────────────────────────────────────────────────
-function downloadTemplate(entity: Entity) {
-  const t    = TEMPLATES[entity];
+function downloadTemplate(entity: Entity, templates: Record<Entity, { header: string; example: string }>) {
+  const t    = templates[entity];
   const csv  = `${t.header}\n${t.example}\n`;
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url  = URL.createObjectURL(blob);
@@ -117,6 +144,11 @@ function parsePreview(text: string, maxRows = 5): string[][] {
 
 // ── Componente principal ──────────────────────────────────────────────────────
 export default function ImportacaoPage() {
+  const labels = useSegment();
+  const isIndustria = labels.code === 'INDUSTRIA_DISTRIBUIDORA';
+  const TEMPLATES = getTemplates(isIndustria);
+  const ENTITY_CONFIG = getEntityConfig(isIndustria);
+
   const [step,     setStep]    = useState<1 | 2 | 3>(1);
   const [entity,   setEntity]  = useState<Entity | null>(null);
   const [file,     setFile]    = useState<File | null>(null);
@@ -290,7 +322,7 @@ export default function ImportacaoPage() {
               <Button
                 id={`btn-download-template-${entity}`}
                 variant="secondary"
-                onClick={() => downloadTemplate(entity)}
+                onClick={() => downloadTemplate(entity, TEMPLATES)}
                 className="shrink-0"
               >
                 <Download size={16} /> Template

@@ -1,16 +1,17 @@
 'use client';
 
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, useSegment } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui';
 import { ShieldAlert, LogOut, Clock } from 'lucide-react';
 
 export default function BloqueadoPage() {
   const { org, user, logout } = useAuth();
+  const labels = useSegment();
 
   const isTrial = org?.reason === 'TRIAL_EXPIRED';
   const message =
     org?.message ||
-    'O acesso da sua corretora está temporariamente indisponível. Fale com o suporte.';
+    `O acesso da sua ${labels.orgSingular.toLowerCase()} está temporariamente indisponível. Fale com o suporte.`;
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">

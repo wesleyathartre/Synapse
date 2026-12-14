@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, useSegment } from '@/contexts/AuthContext';
 import { Card, Badge, Button, Input, Textarea, Field, Modal, Empty } from '@/components/ui';
 import { ShieldCheck, Plus, Trash2, Pencil, Loader2, Search, Globe, Phone } from 'lucide-react';
 
@@ -33,6 +33,10 @@ const EMPTY_FORM: FormState = { name: '', color: '#2451eb', website: '', phone: 
 export default function SeguradorasPage() {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
+  const labels = useSegment();
+  const isSeguros = labels.code === 'SEGUROS';
+  const supSingle = labels.supplierSingular.toLowerCase();
+  const supPlural = labels.supplierPlural.toLowerCase();
 
   const [insurers, setInsurers] = useState<Insurer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -133,7 +137,7 @@ export default function SeguradorasPage() {
   };
 
   const remove = async (i: Insurer) => {
-    if (!confirm(`Excluir a seguradora "${i.name}"? Esta ação não pode ser desfeita.`)) return;
+    if (!confirm(`Excluir "${i.name}"? Esta ação não pode ser desfeita.`)) return;
     setBusyId(i.id);
     try {
       const res = await fetch(`/api/insurers/${i.id}`, { method: 'DELETE' });
@@ -154,20 +158,20 @@ export default function SeguradorasPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
         <div>
           <h1 className="text-2xl md:text-3xl font-bold text-slate-800 flex items-center gap-2">
-            <ShieldCheck className="text-brand-600" /> Seguradoras
+            <ShieldCheck className="text-brand-600" /> {labels.supplierPlural}
           </h1>
           <p className="text-slate-500 text-sm mt-1">
-            Cadastre as seguradoras com quem você trabalha. {activeCount} de {insurers.length} ativas.
+            Cadastre os(as) {supPlural} com quem você trabalha. {activeCount} de {insurers.length} ativos(as).
           </p>
         </div>
-        <Button onClick={openNew}><Plus size={16} /> Nova seguradora</Button>
+        <Button onClick={openNew}><Plus size={16} /> {isSeguros ? 'Nova seguradora' : 'Novo fornecedor'}</Button>
       </div>
 
       <div className="relative mb-5 max-w-sm">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <Input
           className="pl-9"
-          placeholder="Buscar seguradora..."
+          placeholder={`Buscar ${supSingle}...`}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -176,7 +180,7 @@ export default function SeguradorasPage() {
       {loading ? (
         <div className="p-8 flex justify-center text-slate-400"><Loader2 className="animate-spin" /></div>
       ) : filtered.length === 0 ? (
-        <Empty>Nenhuma seguradora encontrada</Empty>
+        <Empty>{isSeguros ? 'Nenhuma seguradora encontrada' : 'Nenhum fornecedor encontrado'}</Empty>
       ) : (
         <Card className="divide-y divide-slate-100">
           {filtered.map((i) => (
@@ -190,14 +194,14 @@ export default function SeguradorasPage() {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <p className="font-semibold text-slate-800 truncate">{i.name}</p>
-                  {i.commission > 0 && <Badge color="emerald">{i.commission}% comissão</Badge>}
-                  {i.custom && <Badge color="blue">Personalizada</Badge>}
-                  {!i.active && <Badge color="slate">Inativa</Badge>}
+                  {isSeguros && i.commission > 0 && <Badge color="emerald">{i.commission}% comissão</Badge>}
+                  {i.custom && <Badge color="blue">Personalizado</Badge>}
+                  {!i.active && <Badge color="slate">Inativo</Badge>}
                 </div>
                 <div className="flex items-center gap-3 text-[11px] text-slate-400 mt-0.5">
                   {i.website && (
                     <a href={i.website} target="_blank" rel="noreferrer" className="flex items-center gap-1 hover:text-brand-600">
-                      <Globe size={11} /> Portal
+                      <Globe size={11} /> {isSeguros ? 'Portal' : 'Site'}
                     </a>
                   )}
                   {i.phone && <span className="flex items-center gap-1"><Phone size={11} /> {i.phone}</span>}
@@ -229,7 +233,11 @@ export default function SeguradorasPage() {
       <Modal
         open={showForm}
         onClose={() => setShowForm(false)}
-        title={editing ? 'Editar seguradora' : 'Nova seguradora'}
+        title={
+          editing
+            ? (isSeguros ? 'Editar seguradora' : 'Editar fornecedor')
+            : (isSeguros ? 'Nova seguradora' : 'Novo fornecedor')
+        }
         icon={<ShieldCheck size={18} className="text-brand-600" />}
         maxWidth="max-w-lg"
       >
@@ -241,25 +249,32 @@ export default function SeguradorasPage() {
               className="w-12 h-12 rounded-xl flex items-center justify-center text-xl shrink-0 font-bold"
               style={{ backgroundColor: `${form.color}1a`, color: form.color }}
             >
-              {(form.name.charAt(0) || 'S').toUpperCase()}
+              {(form.name.charAt(0) || (isSeguros ? 'S' : 'F')).toUpperCase()}
             </span>
             <div className="flex-1">
-              <Field label="Nome da seguradora">
-                <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ex.: Suhai Seguradora" required />
+              <Field label={`Nome (${supSingle})`}>
+                <Input
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder={isSeguros ? 'Ex.: Suhai Seguradora' : 'Ex.: Papelão Sul Ltda'}
+                  required
+                />
               </Field>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="Comissão padrão (%)">
-              <Input
-                type="text"
-                inputMode="decimal"
-                value={form.commission}
-                onChange={(e) => setForm({ ...form, commission: e.target.value })}
-                placeholder="Ex.: 20"
-              />
-            </Field>
+          <div className={`grid gap-4 ${isSeguros ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            {isSeguros && (
+              <Field label="Comissão padrão (%)">
+                <Input
+                  type="text"
+                  inputMode="decimal"
+                  value={form.commission}
+                  onChange={(e) => setForm({ ...form, commission: e.target.value })}
+                  placeholder="Ex.: 20"
+                />
+              </Field>
+            )}
             <Field label="Cor">
               <input
                 type="color"
@@ -271,16 +286,21 @@ export default function SeguradorasPage() {
           </div>
 
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Portal do corretor (link)">
+            <Field label={isSeguros ? 'Portal do corretor (link)' : 'Site / catálogo (link)'}>
               <Input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} placeholder="https://..." />
             </Field>
-            <Field label="Telefone / central">
+            <Field label="Telefone / contato">
               <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="0800 000 0000" />
             </Field>
           </div>
 
           <Field label="Observações">
-            <Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Anotações sobre a seguradora, contato do gerente, etc." rows={2} />
+            <Textarea
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              placeholder={isSeguros ? 'Anotações sobre a seguradora, contato do gerente, etc.' : 'Prazo de entrega, condição comercial, contato, etc.'}
+              rows={2}
+            />
           </Field>
 
           <div className="flex justify-end gap-2 pt-2">

@@ -14,13 +14,19 @@ export async function GET() {
     orderBy: [{ sort: 'asc' }, { name: 'asc' }],
   });
 
-  // Garante o catálogo padrão mesmo para corretoras antigas ou criadas fora do painel OWNER
+  // Garante o catálogo padrão de seguradoras apenas para empresas do segmento SEGUROS
   if (data.length === 0) {
-    await seedOrgCatalog(user.orgId);
-    data = await prisma.insurer.findMany({
-      where: { orgId: user.orgId },
-      orderBy: [{ sort: 'asc' }, { name: 'asc' }],
+    const org = await prisma.organization.findUnique({
+      where: { id: user.orgId },
+      select: { segment: true },
     });
+    if (!org || org.segment === 'SEGUROS') {
+      await seedOrgCatalog(user.orgId, 'SEGUROS');
+      data = await prisma.insurer.findMany({
+        where: { orgId: user.orgId },
+        orderBy: [{ sort: 'asc' }, { name: 'asc' }],
+      });
+    }
   }
 
   return NextResponse.json({ data });

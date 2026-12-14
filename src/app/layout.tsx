@@ -6,8 +6,8 @@ import { Shell } from '@/components/Shell';
 import { PWARegister } from '@/components/PWARegister';
 
 export const metadata: Metadata = {
-  title: 'Synapse CRM — Corretor de Seguros',
-  description: 'CRM para corretores de seguros. Funil de vendas, leads, clientes, apólices e renovações.',
+  title: 'Synapse CRM',
+  description: 'CRM comercial e financeiro. Funil de vendas, leads, clientes, pedidos, boletos e recorrência.',
   manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,

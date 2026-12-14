@@ -168,7 +168,7 @@ export default function SdrPage() {
               accent="amber"
             />
             <StatCard
-              label="Transferidas ao corretor"
+              label="Transferidas ao atendimento"
               value={data.stats.transferred}
               icon={<ArrowRightLeft size={20} />}
               accent="emerald"

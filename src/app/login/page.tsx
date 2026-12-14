@@ -135,7 +135,7 @@ export default function LoginPage() {
             alt="Synapse CRM"
             className="mx-auto mb-3 w-64 max-w-full rounded-2xl shadow-lg shadow-brand-500/20"
           />
-          <p className="text-slate-400 text-sm mt-1">Gestão comercial para corretores de seguros</p>
+          <p className="text-slate-400 text-sm mt-1">Gestão comercial, carteira e financeiro</p>
         </div>
 
         <div className="bg-white rounded-2xl shadow-2xl p-8">
@@ -186,7 +186,7 @@ export default function LoginPage() {
                     value={forgotEmail}
                     onChange={(e) => setForgotEmail(e.target.value)}
                     className={inputCls}
-                    placeholder="voce@corretora.com"
+                    placeholder="voce@empresa.com"
                     required
                   />
                 </div>

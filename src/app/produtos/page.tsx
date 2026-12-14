@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, useSegment } from '@/contexts/AuthContext';
 import { useProducts, ProductItem } from '@/contexts/ProductsContext';
 import { Card, Badge, Button, Input, Select, Field, Modal, Empty } from '@/components/ui';
 import { Package, Plus, Trash2, Pencil, Loader2, Search } from 'lucide-react';
 
-const EMOJI_SUGGESTIONS = ['🏷️', '🚗', '🏍️', '🚚', '⛵', '🏠', '🏢', '🏭', '🌾', '🛠️', '❤️', '🩺', '🦷', '📱', '💻', '🚲', '🐶', '✈️', '🛡️', '🔑', '📋', '🏦', '💰', '📈', '🏡', '🚛', '🧾', '🩹'];
+const EMOJI_SUGGESTIONS_SEGUROS = ['🏷️', '🚗', '🏍️', '🚚', '⛵', '🏠', '🏢', '🏭', '🌾', '🛠️', '❤️', '🩺', '🦷', '📱', '💻', '🚲', '🐶', '✈️', '🛡️', '🔑', '📋', '🏦', '💰', '📈', '🏡', '🚛', '🧾', '🩹'];
+const EMOJI_SUGGESTIONS_INDUSTRIA = ['📦', '📐', '🚚', '🏭', '🛠️', '🏷️', '🧾', '📋', '🛒', '🏗️', '🧱', '🪵', '⚙️', '🧰', '🗃️', '📫'];
 
 interface FormState {
   code?: string;
@@ -20,6 +21,9 @@ interface FormState {
 export default function ProdutosPage() {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
+  const labels = useSegment();
+  const isIndustria = labels.code === 'INDUSTRIA_DISTRIBUIDORA';
+  const emojiSuggestions = isIndustria ? EMOJI_SUGGESTIONS_INDUSTRIA : EMOJI_SUGGESTIONS_SEGUROS;
   const { products, categories, loading, refresh } = useProducts();
 
   const [search, setSearch] = useState('');
@@ -215,14 +219,19 @@ export default function ProdutosPage() {
             </span>
             <div className="flex-1">
               <Field label="Nome do produto">
-                <Input value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} placeholder="Ex.: Seguro Drone" required />
+                <Input
+                  value={form.label}
+                  onChange={(e) => setForm({ ...form, label: e.target.value })}
+                  placeholder={isIndustria ? 'Ex.: Caixa Maleta 40x30x25' : 'Ex.: Seguro Drone'}
+                  required
+                />
               </Field>
             </div>
           </div>
 
           <Field label="Ícone (emoji)">
             <div className="flex flex-wrap gap-1.5">
-              {EMOJI_SUGGESTIONS.map((em) => (
+              {emojiSuggestions.map((em) => (
                 <button
                   type="button"
                   key={em}

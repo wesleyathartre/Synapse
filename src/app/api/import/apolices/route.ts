@@ -60,22 +60,32 @@ export async function POST(req: NextRequest) {
 
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
-    const get = (col: string) => row[header.indexOf(col)]?.trim() || '';
+    const get = (col: string) => {
+      const idx = header.indexOf(col);
+      return idx >= 0 ? row[idx]?.trim() || '' : '';
+    };
+    const getAny = (...cols: string[]) => {
+      for (const c of cols) {
+        const v = get(c);
+        if (v) return v;
+      }
+      return '';
+    };
 
-    const number   = get('numero_apolice');
-    const product  = get('produto') || 'AUTO';
-    const insurer  = get('seguradora');
-    const clientName = get('nome_cliente');
+    const number     = getAny('numero_apolice', 'numero_pedido');
+    const product    = getAny('produto') || 'OUTROS_ITENS';
+    const insurer    = getAny('seguradora', 'fornecedor');
+    const clientName = getAny('nome_cliente');
 
-    if (!number)     { errors.push({ row: i + 1, field: 'numero_apolice', message: 'Obrigatório' }); continue; }
-    if (!clientName) { errors.push({ row: i + 1, field: 'nome_cliente',   message: 'Obrigatório' }); continue; }
+    if (!number)     { errors.push({ row: i + 1, field: 'numero_apolice / numero_pedido', message: 'Obrigatório' }); continue; }
+    if (!clientName) { errors.push({ row: i + 1, field: 'nome_cliente', message: 'Obrigatório' }); continue; }
 
-    const startRaw = get('inicio_vigencia');
-    const endRaw   = get('fim_vigencia');
+    const startRaw = getAny('inicio_vigencia', 'data_pedido');
+    const endRaw   = getAny('fim_vigencia', 'previsao_recompra', 'data_entrega');
     const startDate = startRaw ? parseDate(startRaw) : new Date();
     const endDate   = endRaw ? parseDate(endRaw) : null;
 
-    if (!endDate) { errors.push({ row: i + 1, field: 'fim_vigencia', message: 'Obrigatório e formato válido DD/MM/YYYY' }); continue; }
+    if (!endDate) { errors.push({ row: i + 1, field: 'fim_vigencia / previsao_recompra', message: 'Obrigatório e formato válido DD/MM/YYYY' }); continue; }
 
     // Encontra ou cria o cliente pelo nome + telefone
     let client = await prisma.client.findFirst({
@@ -104,8 +114,8 @@ export async function POST(req: NextRequest) {
           insurer:    insurer || 'Não informada',
           clientId:   client.id,
           clientName: client.name,
-          premium:    Number(get('premio'))    || 0,
-          commission: Number(get('comissao')) || 0,
+          premium:    Number(getAny('premio', 'valor')) || 0,
+          commission: Number(getAny('comissao')) || 0,
           startDate:  startDate || new Date(),
           endDate,
           status:     get('status') || computeStatus(endDate),
@@ -115,9 +125,9 @@ export async function POST(req: NextRequest) {
         },
         update: {
           product:    product.toUpperCase(),
-          insurer:    insurer || 'Não informada',
-          premium:    Number(get('premio'))    || 0,
-          commission: Number(get('comissao')) || 0,
+          insurer:    insurer || 'Não informado',
+          premium:    Number(getAny('premio', 'valor')) || 0,
+          commission: Number(getAny('comissao')) || 0,
           startDate:  startDate || new Date(),
           endDate,
           status:     get('status') || computeStatus(endDate),

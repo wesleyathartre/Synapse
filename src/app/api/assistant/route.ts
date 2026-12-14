@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
   if (question.length > 500) return NextResponse.json({ error: 'Pergunta muito longa.' }, { status: 400 });
 
   try {
-    const { answer, usedAI } = await answerQuestion(question, where);
+    const { answer, usedAI } = await answerQuestion(question, where, user.orgId);
     return NextResponse.json({ answer, usedAI });
   } catch (err) {
     console.error('[assistant]', err);

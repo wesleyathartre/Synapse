@@ -64,12 +64,20 @@ export function Sidebar() {
   const { user, org, logout } = useAuth();
   const labels = useSegment();
 
+  const navLabel = (href: string, defaultLabel: string) => {
+    if (href === '/apolices') return labels.itemPlural;
+    if (href === '/seguradoras') return labels.supplierPlural;
+    return defaultLabel;
+  };
+
   // OWNER da plataforma nao usa os menus operacionais do cliente.
   const visibleNav =
     user?.role === 'OWNER'
       ? []
-      : NAV.filter((item) =>
-          canAccessKey(user?.role || '', user?.permissions, moduleKeyForPath(item.href) || ''),
+      : NAV.filter(
+          (item) =>
+            (item.href !== '/sinistros' || labels.hasClaims) &&
+            canAccessKey(user?.role || '', user?.permissions, moduleKeyForPath(item.href) || ''),
         );
 
   return (
@@ -98,7 +106,7 @@ export function Sidebar() {
               )}
             >
               <item.icon size={18} />
-              {item.label}
+              {navLabel(item.href, item.label)}
             </Link>
           );
         })}
@@ -118,7 +126,7 @@ export function Sidebar() {
                   )}
                 >
                   <item.icon size={18} />
-                  {item.label}
+                  {navLabel(item.href, item.label)}
                 </Link>
               );
             })}
@@ -140,7 +148,7 @@ export function Sidebar() {
                   )}
                 >
                   <item.icon size={18} />
-                  {item.label}
+                  {navLabel(item.href, item.label)}
                 </Link>
               );
             })}
@@ -186,11 +194,19 @@ export function Sidebar() {
 export function MobileNav() {
   const pathname = usePathname();
   const { user } = useAuth();
+  const labels = useSegment();
+  const navLabel = (href: string, defaultLabel: string) => {
+    if (href === '/apolices') return labels.itemPlural;
+    if (href === '/seguradoras') return labels.supplierPlural;
+    return defaultLabel;
+  };
   const visibleNav =
     user?.role === 'OWNER'
       ? []
-      : NAV.filter((item) =>
-          canAccessKey(user?.role || '', user?.permissions, moduleKeyForPath(item.href) || ''),
+      : NAV.filter(
+          (item) =>
+            (item.href !== '/sinistros' || labels.hasClaims) &&
+            canAccessKey(user?.role || '', user?.permissions, moduleKeyForPath(item.href) || ''),
         );
   const items = user?.role === 'ADMIN' ? [...visibleNav, ...ADMIN_NAV]
     : user?.role === 'OWNER' ? [...visibleNav, ...OWNER_NAV]
@@ -209,7 +225,7 @@ export function MobileNav() {
             )}
           >
             <item.icon size={20} />
-            {item.label}
+            {navLabel(item.href, item.label)}
           </Link>
         );
       })}

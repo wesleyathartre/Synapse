@@ -35,13 +35,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Nome e telefone são obrigatórios' }, { status: 400 });
   }
 
+  let defaultInterest = 'AUTO';
+  if (!body.interest) {
+    const org = await prisma.organization.findUnique({ where: { id: user.orgId }, select: { segment: true } });
+    if (org?.segment === 'INDUSTRIA_DISTRIBUIDORA') defaultInterest = 'FABRICACAO_PROPRIA';
+  }
+
   const lead = await prisma.lead.create({
     data: {
       name: body.name,
       email: body.email || null,
       phone: body.phone,
       source: body.source || 'SITE',
-      interest: body.interest || 'AUTO',
+      interest: body.interest || defaultInterest,
       status: body.status || 'NOVO',
       temp: body.temp || 'MORNO',
       notes: body.notes || null,

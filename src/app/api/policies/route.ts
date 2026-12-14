@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ownerScope } from '@/lib/scope';
 import { toMoney, toCount } from '@/lib/validation';
+import { parseDueDate } from '@/lib/domain-rules';
 
 function computeStatus(endDate: Date): string {
   const now = new Date();
@@ -40,12 +41,12 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   if (!body.number || !body.clientId || !body.endDate) {
     return NextResponse.json(
-      { error: 'Número, cliente e data de renovação são obrigatórios' },
+      { error: 'Número, cliente e data são obrigatórios' },
       { status: 400 },
     );
   }
 
-  const endDate = new Date(body.endDate);
+  const endDate = parseDueDate(body.endDate) || new Date(body.endDate);
   const client = await prisma.client.findFirst({ where: { id: body.clientId, ...where } });
   if (!client) return NextResponse.json({ error: 'Cliente não encontrado' }, { status: 404 });
 
@@ -58,7 +59,7 @@ export async function POST(req: NextRequest) {
       clientName: client?.name || body.clientName || '',
       premium: toMoney(body.premium),
       commission: toMoney(body.commission),
-      startDate: body.startDate ? new Date(body.startDate) : new Date(),
+      startDate: body.startDate ? (parseDueDate(body.startDate) || new Date(body.startDate)) : new Date(),
       endDate,
       status: computeStatus(endDate),
       orgId: user.orgId,

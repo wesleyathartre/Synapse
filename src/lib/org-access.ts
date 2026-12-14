@@ -33,6 +33,6 @@ export async function getOrgAccess(orgId: string): Promise<OrgAccess> {
 }
 
 export const BLOCK_MESSAGE: Record<BlockReason, string> = {
-  SUSPENDED: 'Sua corretora está suspensa. Fale com o suporte para reativar o acesso.',
+  SUSPENDED: 'O acesso da sua empresa está suspenso. Fale com o suporte para reativar.',
   TRIAL_EXPIRED: 'Seu período de teste terminou. Ative um plano para continuar usando o Synapse CRM.',
 };
