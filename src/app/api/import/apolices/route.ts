@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ownerScope } from '@/lib/scope';
 import { audit } from '@/lib/audit';
+import { parseDueDate } from '@/lib/domain-rules';
 
 function parseCSV(text: string): string[][] {
   const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
@@ -26,7 +27,7 @@ function parseDate(raw: string): Date | null {
   if (!raw) return null;
   const parts = raw.includes('/') ? raw.split('/').reverse() : raw.split('-');
   if (parts.length !== 3) return null;
-  const d = new Date(`${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`);
+  const d = parseDueDate(`${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`);
   return isNaN(d.getTime()) ? null : d;
 }
 

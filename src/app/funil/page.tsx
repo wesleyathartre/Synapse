@@ -49,16 +49,18 @@ const emptyForm = (defaultProduct = 'AUTO') => ({
   notes: '',
 });
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const toLocalDateStr = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const todayStr = () => toLocalDateStr(new Date());
 const plusDaysStr = (days: number) => {
   const d = new Date();
   d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return toLocalDateStr(d);
 };
 const plusOneYearStr = () => {
   const d = new Date();
   d.setFullYear(d.getFullYear() + 1);
-  return d.toISOString().slice(0, 10);
+  return toLocalDateStr(d);
 };
 const emptyWinForm = (isSeguros = true) => ({
   clientId: '',

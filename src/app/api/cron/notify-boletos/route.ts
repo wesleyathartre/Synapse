@@ -30,7 +30,7 @@ function isCronAuthorized(req: NextRequest): boolean {
 }
 
 function formatDate(d: Date): string {
-  return new Date(d).toLocaleDateString('pt-BR');
+  return new Date(d).toLocaleDateString('pt-BR', { timeZone: 'UTC' });
 }
 
 function formatMoney(n: number): string {

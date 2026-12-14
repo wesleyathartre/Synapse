@@ -2,11 +2,11 @@
  * Camada de LLM — abstrai o provedor (Groq, OpenAI ou Anthropic).
  * ─────────────────────────────────────────────────────────────────────────────
  * Detecta automaticamente qual chave está configurada no ambiente:
- *   ANTHROPIC_API_KEY  → usa Claude (modelo em ANTHROPIC_MODEL, default haiku)
+ *   GROQ_API_KEY       → usa Groq (GRATUITO e rápido, compatível com OpenAI;
+ *                        modelo em GROQ_MODEL, default llama-3.3-70b-versatile)
  *   OPENAI_API_KEY     → usa GPT   (modelo em OPENAI_MODEL, default gpt-4o-mini)
- *   GROQ_API_KEY       → usa Groq (GRATUITO, compatível com OpenAI;
- *                        modelo em GROQ_MODEL, default openai/gpt-oss-20b)
- * Se NENHUMA chave existir, retorna null → o chamador cai no modo determinístico.
+ *   ANTHROPIC_API_KEY  → usa Claude (modelo em ANTHROPIC_MODEL, default claude-3-5-haiku-latest)
+ * Se NENHUMA chave existir ou todas falharem, retorna null (sem expor segredos).
  */
 
 export interface LlmResult {
@@ -14,14 +14,35 @@ export interface LlmResult {
   provider: 'anthropic' | 'openai' | 'groq';
 }
 
-export function llmConfigured(): boolean {
-  return !!(process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY || process.env.GROQ_API_KEY);
+export type LlmFailCode =
+  | 'sem_chave'
+  | 'timeout'
+  | 'autenticacao'
+  | 'cota_ou_limite'
+  | 'modelo_invalido'
+  | 'erro_provedor';
+
+export interface LlmChatOutcome {
+  result: LlmResult | null;
+  failCode: LlmFailCode | null;
 }
 
-const LLM_TIMEOUT_MS = 3800;
-const TOTAL_CHAT_BUDGET_MS = 6800;
+function cleanEnvKey(v?: string): string {
+  return (v || '').trim().replace(/^["']|["']$/g, '');
+}
 
-async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = LLM_TIMEOUT_MS): Promise<Response> {
+export function llmConfigured(): boolean {
+  return !!(
+    cleanEnvKey(process.env.GROQ_API_KEY) ||
+    cleanEnvKey(process.env.OPENAI_API_KEY) ||
+    cleanEnvKey(process.env.ANTHROPIC_API_KEY)
+  );
+}
+
+const DEFAULT_TIMEOUT_MS = 5500;
+const DEFAULT_TOTAL_BUDGET_MS = 11000;
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -31,7 +52,14 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = LLM_
   }
 }
 
-// Formato OpenAI-compatível (usado por OpenAI e Groq).
+function classifyHttpStatus(status: number): LlmFailCode {
+  if (status === 401 || status === 403) return 'autenticacao';
+  if (status === 429) return 'cota_ou_limite';
+  if (status === 400 || status === 404) return 'modelo_invalido';
+  return 'erro_provedor';
+}
+
+// Formato OpenAI-compatível (usado por Groq e OpenAI).
 async function chatOpenAiCompat(
   provider: 'openai' | 'groq',
   url: string,
@@ -39,106 +67,172 @@ async function chatOpenAiCompat(
   model: string,
   system: string,
   user: string,
-  timeoutMs = LLM_TIMEOUT_MS,
-): Promise<LlmResult | null> {
+  timeoutMs: number,
+): Promise<{ result: LlmResult | null; failCode: LlmFailCode | null; status?: number }> {
   try {
-    const res = await fetchWithTimeout(url, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        max_tokens: 700,
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user },
-        ],
-      }),
-    }, timeoutMs);
+    const res = await fetchWithTimeout(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+          'User-Agent': 'SynapseCRM/1.0',
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          max_tokens: 700,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+        }),
+      },
+      timeoutMs,
+    );
     if (!res.ok) {
-      console.error(`[llm:${provider}] falha`, res.status, await res.text().catch(() => ''));
-      return null;
+      // Loga apenas código HTTP e provedor — nunca imprime chave ou cabeçalho.
+      console.warn(`[llm:${provider}] HTTP ${res.status} (model=${model})`);
+      return { result: null, failCode: classifyHttpStatus(res.status), status: res.status };
     }
     const data = await res.json();
     const text = data?.choices?.[0]?.message?.content?.trim();
-    return text ? { text, provider } : null;
+    return text ? { result: { text, provider }, failCode: null } : { result: null, failCode: 'erro_provedor' };
   } catch (err) {
-    console.error(`[llm:${provider}] erro ou timeout`, err);
-    return null;
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    console.warn(`[llm:${provider}] ${isAbort ? 'timeout' : 'network error'} (model=${model})`);
+    return { result: null, failCode: isAbort ? 'timeout' : 'erro_provedor' };
   }
 }
 
 async function chatAnthropic(
   key: string,
+  model: string,
   system: string,
   user: string,
-  timeoutMs = LLM_TIMEOUT_MS,
-): Promise<LlmResult | null> {
+  timeoutMs: number,
+): Promise<{ result: LlmResult | null; failCode: LlmFailCode | null; status?: number }> {
   try {
-    const model = process.env.ANTHROPIC_MODEL || 'claude-3-5-haiku-20241022';
-    const res = await fetchWithTimeout('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'x-api-key': key,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
+    const res = await fetchWithTimeout(
+      'https://api.anthropic.com/v1/messages',
+      {
+        method: 'POST',
+        headers: {
+          'x-api-key': key,
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 700,
+          temperature: 0.2,
+          system,
+          messages: [{ role: 'user', content: user }],
+        }),
       },
-      body: JSON.stringify({
-        model,
-        max_tokens: 700,
-        temperature: 0.2,
-        system,
-        messages: [{ role: 'user', content: user }],
-      }),
-    }, timeoutMs);
+      timeoutMs,
+    );
     if (!res.ok) {
-      console.error('[llm:anthropic] falha', res.status, await res.text().catch(() => ''));
-      return null;
+      console.warn(`[llm:anthropic] HTTP ${res.status} (model=${model})`);
+      return { result: null, failCode: classifyHttpStatus(res.status), status: res.status };
     }
     const data = await res.json();
     const text = data?.content?.[0]?.text?.trim();
-    return text ? { text, provider: 'anthropic' } : null;
+    return text ? { result: { text, provider: 'anthropic' }, failCode: null } : { result: null, failCode: 'erro_provedor' };
   } catch (err) {
-    console.error('[llm:anthropic] erro ou timeout', err);
-    return null;
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    console.warn(`[llm:anthropic] ${isAbort ? 'timeout' : 'network error'} (model=${model})`);
+    return { result: null, failCode: isAbort ? 'timeout' : 'erro_provedor' };
   }
 }
 
-// Tenta os provedores configurados dentro de um orçamento de tempo seguro (evita 504 na Vercel).
-export async function chat(system: string, user: string): Promise<LlmResult | null> {
-  const anthropicKey = process.env.ANTHROPIC_API_KEY;
-  const openaiKey = process.env.OPENAI_API_KEY;
-  const groqKey = process.env.GROQ_API_KEY;
-  const deadline = Date.now() + TOTAL_CHAT_BUDGET_MS;
-  const remaining = () => Math.max(0, Math.min(LLM_TIMEOUT_MS, deadline - Date.now()));
+/**
+ * Executa a chamada ao LLM tentando os provedores configurados com diagnóstico seguro.
+ * Prioriza Groq (gratuito e de baixa latência) e Anthropic antes de OpenAI, com fallback de modelo
+ * caso uma env var de modelo esteja descontinuada.
+ */
+export async function chatWithDiagnostics(
+  system: string,
+  user: string,
+  opts?: { timeoutMs?: number; totalBudgetMs?: number },
+): Promise<LlmChatOutcome> {
+  const groqKey = cleanEnvKey(process.env.GROQ_API_KEY);
+  const anthropicKey = cleanEnvKey(process.env.ANTHROPIC_API_KEY);
+  const openaiKey = cleanEnvKey(process.env.OPENAI_API_KEY);
 
-  if (anthropicKey && remaining() > 800) {
-    const r = await chatAnthropic(anthropicKey, system, user, remaining());
-    if (r) return r;
+  if (!groqKey && !anthropicKey && !openaiKey) {
+    return { result: null, failCode: 'sem_chave' };
   }
-  if (openaiKey && remaining() > 800) {
-    const r = await chatOpenAiCompat(
-      'openai',
-      'https://api.openai.com/v1/chat/completions',
-      openaiKey,
-      process.env.OPENAI_MODEL || 'gpt-4o-mini',
-      system,
-      user,
-      remaining(),
-    );
-    if (r) return r;
-  }
+
+  const perCallTimeout = opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const totalBudget = opts?.totalBudgetMs ?? DEFAULT_TOTAL_BUDGET_MS;
+  const deadline = Date.now() + totalBudget;
+  const remaining = () => Math.max(0, Math.min(perCallTimeout, deadline - Date.now()));
+
+  let lastFail: LlmFailCode = 'erro_provedor';
+
   if (groqKey && remaining() > 800) {
-    const r = await chatOpenAiCompat(
+    const configuredModel = cleanEnvKey(process.env.GROQ_MODEL) || 'llama-3.3-70b-versatile';
+    let attempt = await chatOpenAiCompat(
       'groq',
       'https://api.groq.com/openai/v1/chat/completions',
       groqKey,
-      process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+      configuredModel,
       system,
       user,
       remaining(),
     );
-    if (r) return r;
+    if (attempt.result) return { result: attempt.result, failCode: null };
+    if (attempt.failCode) lastFail = attempt.failCode;
+
+    // Se o modelo configurado no ambiente foi descontinuado/inválido, tenta modelo padrão estável da Groq.
+    if (attempt.failCode === 'modelo_invalido' && configuredModel !== 'llama-3.3-70b-versatile' && remaining() > 800) {
+      attempt = await chatOpenAiCompat(
+        'groq',
+        'https://api.groq.com/openai/v1/chat/completions',
+        groqKey,
+        'llama-3.3-70b-versatile',
+        system,
+        user,
+        remaining(),
+      );
+      if (attempt.result) return { result: attempt.result, failCode: null };
+      if (attempt.failCode) lastFail = attempt.failCode;
+    }
   }
-  return null;
+
+  if (anthropicKey && remaining() > 800) {
+    const configuredModel = cleanEnvKey(process.env.ANTHROPIC_MODEL) || 'claude-3-5-haiku-latest';
+    const attempt = await chatAnthropic(anthropicKey, configuredModel, system, user, remaining());
+    if (attempt.result) return { result: attempt.result, failCode: null };
+    if (attempt.failCode) lastFail = attempt.failCode;
+  }
+
+  if (openaiKey && remaining() > 800) {
+    const configuredModel = cleanEnvKey(process.env.OPENAI_MODEL) || 'gpt-4o-mini';
+    const attempt = await chatOpenAiCompat(
+      'openai',
+      'https://api.openai.com/v1/chat/completions',
+      openaiKey,
+      configuredModel,
+      system,
+      user,
+      remaining(),
+    );
+    if (attempt.result) return { result: attempt.result, failCode: null };
+    if (attempt.failCode) lastFail = attempt.failCode;
+  }
+
+  return { result: null, failCode: lastFail };
+}
+
+// Tenta os provedores configurados em ordem; retorna null se nenhum responder.
+export async function chat(
+  system: string,
+  user: string,
+  opts?: { timeoutMs?: number; totalBudgetMs?: number },
+): Promise<LlmResult | null> {
+  const { result } = await chatWithDiagnostics(system, user, opts);
+  return result;
 }

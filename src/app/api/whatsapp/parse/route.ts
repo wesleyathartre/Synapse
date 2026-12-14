@@ -7,7 +7,7 @@ import { INDUSTRIA_PRODUCTS, PRODUCTS } from '@/lib/constants';
 import { parseWhatsAppMessage, type CatalogItem } from '@/lib/whatsapp-parser';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 20;
+export const maxDuration = 30;
 
 export async function POST(req: NextRequest) {
   const { user } = await ownerScope();

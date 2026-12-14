@@ -42,7 +42,7 @@ function daysUntil(endDate: Date): number {
 }
 
 function formatDate(d: Date): string {
-  return new Date(d).toLocaleDateString('pt-BR');
+  return new Date(d).toLocaleDateString('pt-BR', { timeZone: 'UTC' });
 }
 
 export async function GET(req: NextRequest) {

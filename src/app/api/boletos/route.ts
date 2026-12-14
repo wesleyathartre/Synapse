@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ownerScope } from '@/lib/scope';
 import { toMoney } from '@/lib/validation';
-import { parseDueDate, todayBounds, isBoletoOverdue } from '@/lib/domain-rules';
+import { parseDueDate, todayBounds, isBoletoOverdue, addMonthsSafeUTC } from '@/lib/domain-rules';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -26,9 +26,7 @@ function buildInstallmentDates(
     return dates;
   }
   for (let i = 0; i < installments; i++) {
-    const d = new Date(startDate);
-    d.setUTCMonth(d.getUTCMonth() + i * interval);
-    dates.push(d);
+    dates.push(addMonthsSafeUTC(startDate, i * interval));
   }
   return dates;
 }

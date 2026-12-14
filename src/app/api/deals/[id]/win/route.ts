@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ownerScope } from '@/lib/scope';
-import { parseDueDate } from '@/lib/domain-rules';
+import { parseDueDate, addMonthsSafeUTC, todayBrazilYMD } from '@/lib/domain-rules';
 
 function computeStatus(endDate: Date): string {
   const now = new Date();
@@ -17,9 +17,7 @@ function buildInstallmentDates(startDate: Date, paymentType: string, installment
   if (interval === 0 || installments <= 1) return [new Date(startDate)];
   const dates: Date[] = [];
   for (let i = 0; i < installments; i++) {
-    const d = new Date(startDate);
-    d.setMonth(d.getMonth() + i * interval);
-    dates.push(d);
+    dates.push(addMonthsSafeUTC(startDate, i * interval));
   }
   return dates;
 }
@@ -58,7 +56,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const itemWord = isSeguros ? 'Apólice' : 'Pedido';
 
   // Datas de vigência / recompra (padrão: hoje + 1 ano para seguros, hoje + 30 dias para B2B)
-  const startDate = body.startDate ? parseDueDate(body.startDate) : parseDueDate(new Date().toISOString().slice(0, 10));
+  const startDate = body.startDate ? parseDueDate(body.startDate) : parseDueDate(todayBrazilYMD());
   const defaultEnd = new Date(startDate);
   if (isSeguros) defaultEnd.setUTCFullYear(defaultEnd.getUTCFullYear() + 1);
   else defaultEnd.setUTCDate(defaultEnd.getUTCDate() + 30);

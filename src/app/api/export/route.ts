@@ -40,7 +40,7 @@ function toCSV(headers: string[], rows: (string | number | null | undefined)[][]
 }
 
 function formatDate(d: Date | string): string {
-  return new Date(d).toLocaleDateString('pt-BR');
+  return new Date(d).toLocaleDateString('pt-BR', { timeZone: 'UTC' });
 }
 
 function formatMoney(n: number): string {

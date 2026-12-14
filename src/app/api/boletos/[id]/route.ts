@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ownerScope } from '@/lib/scope';
 import { toMoney } from '@/lib/validation';
+import { parseDueDate } from '@/lib/domain-rules';
 
 // ── PATCH /api/boletos/[id] ───────────────────────────────────────────────────
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
@@ -21,7 +22,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       barcode:  body.barcode  !== undefined ? body.barcode  : boleto.barcode,
       notes:    body.notes    !== undefined ? body.notes    : boleto.notes,
       amount:   body.amount   !== undefined ? toMoney(body.amount, boleto.amount) : boleto.amount,
-      dueDate:  body.dueDate  !== undefined ? new Date(body.dueDate) : boleto.dueDate,
+      dueDate:  body.dueDate  !== undefined ? parseDueDate(body.dueDate) : boleto.dueDate,
       description: body.description ?? boleto.description,
     },
   });

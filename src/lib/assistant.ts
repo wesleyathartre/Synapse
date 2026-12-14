@@ -133,7 +133,7 @@ export async function buildContext(where: Scope, explicitSegment?: SegmentCode, 
   const pendingTasks = openTasks.length;
   const overdueTasks = openTasks.filter((t) => t.dueDate < now).length;
 
-  const fmtDate = (d: Date) => new Date(d).toLocaleDateString('pt-BR');
+  const fmtDate = (d: Date) => new Date(d).toLocaleDateString('pt-BR', { timeZone: 'UTC' });
   const byStatus = Array.from(statusMap.entries()).map(([k, v]) => `${k}: ${v}`).join(', ');
   const byTemp = Array.from(tempMap.entries()).map(([k, v]) => `${k}: ${v}`).join(', ');
   const byStage = Array.from(stageMap.entries()).map(([k, v]) => `${k}: ${v}`).join(', ');
