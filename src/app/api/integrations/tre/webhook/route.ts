@@ -7,6 +7,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { verifyWebhookSignature, isDeliveryStatus, logIntegration, applyBoletoAfterDelivery } from '@/lib/tre';
+import { applyDeliveryStockWebhook } from '@/lib/stock';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,24 +55,9 @@ export async function POST(req: NextRequest) {
 
   const occurredAt = body.ocorrido_em ? new Date(body.ocorrido_em) : new Date();
   const when = Number.isNaN(occurredAt.getTime()) ? new Date() : occurredAt;
+  const partialDelivered = body.parcial?.entregue != null ? Number(body.parcial.entregue) : null;
+  const reason = body.motivo ? String(body.motivo).slice(0, 120) : null;
 
-  await prisma.deliveryEvent.create({
-    data: {
-      orgId: policy.orgId,
-      policyId: policy.id,
-      eventId,
-      status,
-      occurredAt: when,
-      registeredBy: body.registrado_por ? String(body.registrado_por).slice(0, 120) : null,
-      note: body.observacao ? String(body.observacao).slice(0, 500) : null,
-      reason: body.motivo ? String(body.motivo).slice(0, 120) : null,
-      proofUrl: body.canhoto_url ? String(body.canhoto_url).slice(0, 1000) : null,
-      partialDelivered: body.parcial?.entregue != null ? Number(body.parcial.entregue) : null,
-      partialTotal: body.parcial?.total != null ? Number(body.parcial.total) : null,
-    },
-  });
-
-  // Estado atual: não deixa evento antigo/fora de ordem sobrescrever um estado final
   const currentFinal = FINAL.includes(policy.deliveryStatus || '');
   const data: Record<string, unknown> = { deliveryAttempts: policy.deliveryAttempts };
   if (!currentFinal || status === 'ENTREGUE') {
@@ -82,7 +68,40 @@ export async function POST(req: NextRequest) {
   data.deliverySyncStatus = 'SYNCED';
   data.deliverySyncError = null;
 
-  await prisma.policy.update({ where: { id: policy.id }, data });
+  let stockResult = { deducted: 0, released: 0 };
+  try {
+    stockResult = await prisma.$transaction(async (tx) => {
+      await tx.deliveryEvent.create({
+        data: {
+          orgId: policy.orgId,
+          policyId: policy.id,
+          eventId,
+          status,
+          occurredAt: when,
+          registeredBy: body.registrado_por ? String(body.registrado_por).slice(0, 120) : null,
+          note: body.observacao ? String(body.observacao).slice(0, 500) : null,
+          reason,
+          proofUrl: body.canhoto_url ? String(body.canhoto_url).slice(0, 1000) : null,
+          partialDelivered,
+          partialTotal: body.parcial?.total != null ? Number(body.parcial.total) : null,
+        },
+      });
+
+      await tx.policy.update({ where: { id: policy.id }, data });
+
+      return applyDeliveryStockWebhook(tx, {
+        policyId: policy.id,
+        status,
+        partialDelivered,
+        reason,
+      });
+    });
+  } catch (err: any) {
+    if (err?.code === 'P2002') {
+      return NextResponse.json({ ok: true, duplicado: true });
+    }
+    throw err;
+  }
 
   // Regra financeira opcional (por empresa): boleto passa a contar a partir da entrega
   let boletosAjustados = 0;
@@ -91,6 +110,13 @@ export async function POST(req: NextRequest) {
     if (org?.boletoAfterDelivery) boletosAjustados = await applyBoletoAfterDelivery(policy.id, when);
   }
 
+  const stockMsg =
+    stockResult.deducted > 0
+      ? ` · baixa estoque: ${stockResult.deducted}`
+      : stockResult.released > 0
+        ? ` · reserva liberada: ${stockResult.released}`
+        : '';
+
   await logIntegration({
     orgId: policy.orgId,
     direction: 'IN',
@@ -98,8 +124,8 @@ export async function POST(req: NextRequest) {
     ref: policy.number,
     ok: true,
     statusCode: 200,
-    message: `Status ${status}${boletosAjustados ? ` · ${boletosAjustados} boleto(s) reajustado(s)` : ''}`,
+    message: `Status ${status}${boletosAjustados ? ` · ${boletosAjustados} boleto(s) reajustado(s)` : ''}${stockMsg}`,
   });
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, stock: stockResult });
 }

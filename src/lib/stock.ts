@@ -273,3 +273,184 @@ export async function releaseOrderReservation(
 
   return qty;
 }
+
+/**
+ * Baixa ou libera estoque a partir de evento de entrega vindo do TRE.
+ * - ENTREGUE: baixa o restante do pedido no físico e zera a reserva.
+ * - ENTREGA_PARCIAL: baixa só o entregue; restante permanece reservado até nova entrega ou cancelamento.
+ * - CANCELADA: não baixa físico; libera reserva pendente.
+ * - OCORRENCIA: não baixa físico e mantém reserva para reagendamento.
+ */
+export async function applyDeliveryStockWebhook(
+  tx: TxClient,
+  input: {
+    policyId: string;
+    status: string;
+    partialDelivered?: number | null;
+    reason?: string | null;
+  },
+): Promise<{ deducted: number; released: number }> {
+  const policy = await tx.policy.findUnique({
+    where: { id: input.policyId },
+    select: {
+      id: true,
+      orgId: true,
+      number: true,
+      product: true,
+      quantity: true,
+      stockReservedQty: true,
+      stockDeductedQty: true,
+    },
+  });
+  if (!policy || !policy.product) return { deducted: 0, released: 0 };
+
+  const product = await tx.product.findUnique({
+    where: { orgId_code: { orgId: policy.orgId, code: policy.product } },
+  });
+  if (!product || !product.controlsStock) return { deducted: 0, released: 0 };
+
+  const totalQty = Number(policy.quantity || 0);
+  const reservedOnPolicy = Math.max(0, Number(policy.stockReservedQty || 0));
+  const alreadyDeducted = Math.max(0, Number(policy.stockDeductedQty || 0));
+  const expectedTotal = totalQty > 0 ? totalQty : reservedOnPolicy + alreadyDeducted;
+  const remainingToDeduct = Math.max(0, Math.round((expectedTotal - alreadyDeducted) * 1000) / 1000);
+
+  const physicalBefore = product.physicalStock;
+  const reservedBefore = product.reservedStock;
+  const availableBefore = calcAvailable(physicalBefore, reservedBefore);
+
+  if (input.status === 'ENTREGUE') {
+    if (remainingToDeduct <= 0 && reservedOnPolicy <= 0) {
+      return { deducted: 0, released: 0 };
+    }
+    const physicalAfter = Math.max(0, Math.round((physicalBefore - remainingToDeduct) * 1000) / 1000);
+    const reservedAfter = Math.max(0, Math.round((reservedBefore - reservedOnPolicy) * 1000) / 1000);
+    const availableAfter = calcAvailable(physicalAfter, reservedAfter);
+
+    await tx.product.update({
+      where: { id: product.id },
+      data: { physicalStock: physicalAfter, reservedStock: reservedAfter },
+    });
+
+    await tx.policy.update({
+      where: { id: policy.id },
+      data: {
+        stockDeductedQty: Math.round((alreadyDeducted + remainingToDeduct) * 1000) / 1000,
+        stockReservedQty: 0,
+        stockAlert: null,
+      },
+    });
+
+    if (remainingToDeduct > 0) {
+      await tx.stockMovement.create({
+        data: {
+          orgId: policy.orgId,
+          productId: product.id,
+          productCode: product.code,
+          productLabel: product.label,
+          type: 'BAIXA_ENTREGA',
+          quantity: remainingToDeduct,
+          physicalBefore,
+          physicalAfter,
+          reservedBefore,
+          reservedAfter,
+          availableBefore,
+          availableAfter,
+          reason: 'entrega',
+          note: 'Entrega confirmada pelo TRE',
+          policyId: policy.id,
+          policyNumber: policy.number,
+        },
+      });
+    }
+    return { deducted: remainingToDeduct, released: reservedOnPolicy };
+  }
+
+  if (input.status === 'ENTREGA_PARCIAL') {
+    const reqPartial = Number(input.partialDelivered || 0);
+    const deductQty = Math.min(remainingToDeduct, Math.max(0, Number.isFinite(reqPartial) ? reqPartial : 0));
+    if (deductQty <= 0) return { deducted: 0, released: 0 };
+
+    const releaseFromReserve = Math.min(reservedOnPolicy, deductQty);
+    const physicalAfter = Math.max(0, Math.round((physicalBefore - deductQty) * 1000) / 1000);
+    const reservedAfter = Math.max(0, Math.round((reservedBefore - releaseFromReserve) * 1000) / 1000);
+    const availableAfter = calcAvailable(physicalAfter, reservedAfter);
+
+    await tx.product.update({
+      where: { id: product.id },
+      data: { physicalStock: physicalAfter, reservedStock: reservedAfter },
+    });
+
+    await tx.policy.update({
+      where: { id: policy.id },
+      data: {
+        stockDeductedQty: Math.round((alreadyDeducted + deductQty) * 1000) / 1000,
+        stockReservedQty: Math.max(0, Math.round((reservedOnPolicy - releaseFromReserve) * 1000) / 1000),
+      },
+    });
+
+    await tx.stockMovement.create({
+      data: {
+        orgId: policy.orgId,
+        productId: product.id,
+        productCode: product.code,
+        productLabel: product.label,
+        type: 'BAIXA_ENTREGA',
+        quantity: deductQty,
+        physicalBefore,
+        physicalAfter,
+        reservedBefore,
+        reservedAfter,
+        availableBefore,
+        availableAfter,
+        reason: 'entrega_parcial',
+        note: input.reason
+          ? `${input.reason} (restante mantido reservado)`
+          : 'Entrega parcial (restante mantido reservado)',
+        policyId: policy.id,
+        policyNumber: policy.number,
+      },
+    });
+    return { deducted: deductQty, released: releaseFromReserve };
+  }
+
+  if (input.status === 'CANCELADA') {
+    if (reservedOnPolicy <= 0) return { deducted: 0, released: 0 };
+    const reservedAfter = Math.max(0, Math.round((reservedBefore - reservedOnPolicy) * 1000) / 1000);
+    const availableAfter = calcAvailable(physicalBefore, reservedAfter);
+
+    await tx.product.update({
+      where: { id: product.id },
+      data: { reservedStock: reservedAfter },
+    });
+
+    await tx.policy.update({
+      where: { id: policy.id },
+      data: { stockReservedQty: 0, stockAlert: null },
+    });
+
+    await tx.stockMovement.create({
+      data: {
+        orgId: policy.orgId,
+        productId: product.id,
+        productCode: product.code,
+        productLabel: product.label,
+        type: 'LIBERACAO',
+        quantity: reservedOnPolicy,
+        physicalBefore,
+        physicalAfter: physicalBefore,
+        reservedBefore,
+        reservedAfter,
+        availableBefore,
+        availableAfter,
+        reason: 'cancelamento_entrega',
+        note: input.reason || 'Entrega cancelada no TRE',
+        policyId: policy.id,
+        policyNumber: policy.number,
+      },
+    });
+    return { deducted: 0, released: reservedOnPolicy };
+  }
+
+  return { deducted: 0, released: 0 };
+}

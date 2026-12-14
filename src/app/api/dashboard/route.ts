@@ -80,6 +80,22 @@ export async function GET() {
     }),
   ]);
 
+  const org = await prisma.organization.findUnique({
+    where: { id: user.orgId },
+    select: { segment: true },
+  });
+  let lowStockCount = 0;
+  if (org?.segment === 'INDUSTRIA_DISTRIBUIDORA') {
+    const stockProducts = await prisma.product.findMany({
+      where: { orgId: user.orgId, active: true, controlsStock: true },
+      select: { physicalStock: true, reservedStock: true, minStock: true },
+    });
+    lowStockCount = stockProducts.filter((p) => {
+      const available = p.physicalStock - p.reservedStock;
+      return available <= 0 || (p.minStock > 0 && available <= p.minStock);
+    }).length;
+  }
+
   // Agrega ganhas por mês (últimos 6 meses)
   const months: { key: string; label: string; comissao: number; premio: number }[] = [];
   for (let i = 5; i >= 0; i--) {
@@ -111,6 +127,7 @@ export async function GET() {
       renewalsCount: renewals.length,
       receivableAmount: receivableBoletos._sum.amount || 0,
       receivableCount: receivableBoletos._count || 0,
+      lowStockCount,
     },
     renewals,
     pipelineByStage,

@@ -185,6 +185,13 @@ export default function LogisticaPage() {
         </div>
       )}
 
+      <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
+        <strong>Regra de estoque na entrega:</strong>{' '}
+        <span className="text-emerald-700 font-medium">Entregue</span> baixa o saldo físico e encerra a reserva ·{' '}
+        <span className="text-amber-700 font-medium">Entrega parcial</span> baixa somente o entregue (o restante segue reservado até nova entrega ou cancelamento) ·{' '}
+        <span className="text-slate-700 font-medium">Ocorrência</span> mantém a reserva / <strong>Cancelada</strong> libera a reserva.
+      </div>
+
       <Card className="overflow-hidden">
         {loading ? (
           <div className="p-6 space-y-3 animate-pulse">

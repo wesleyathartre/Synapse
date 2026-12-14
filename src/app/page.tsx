@@ -49,6 +49,7 @@ interface DashboardData {
     renewalsCount: number;
     receivableAmount?: number;
     receivableCount?: number;
+    lowStockCount?: number;
   };
   renewals: any[];
   pipelineByStage: { stage: string; _count: number; _sum: { premium: number } }[];
@@ -204,7 +205,7 @@ export default function DashboardPage() {
       </div>
 
       {/* KPIs secundários */}
-      <div className={cx('grid grid-cols-2 gap-4 mb-6', !isSeguros && 'lg:grid-cols-3')}>
+      <div className={cx('grid grid-cols-2 gap-4 mb-6', !isSeguros && 'lg:grid-cols-4')}>
         <StatCard
           label="Tarefas para hoje"
           value={kpis.tasksToday}
@@ -220,6 +221,17 @@ export default function DashboardPage() {
             icon={<Receipt size={20} />}
             accent="emerald"
           />
+        )}
+        {!isSeguros && (
+          <Link href="/estoque?status=BAIXO" className="block">
+            <StatCard
+              label="Produtos em estoque baixo"
+              value={kpis.lowStockCount ?? 0}
+              hint="Clique para ver reposição"
+              icon={<AlertTriangle size={20} />}
+              accent={(kpis.lowStockCount ?? 0) > 0 ? 'red' : 'emerald'}
+            />
+          </Link>
         )}
         <StatCard
           label={isSeguros ? 'Renovações (30 dias)' : 'Recompras (30 dias)'}

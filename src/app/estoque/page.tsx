@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Boxes, Search, ArrowDownCircle, ArrowUpCircle, Settings2, AlertTriangle, CheckCircle2, AlertCircle, Package } from 'lucide-react';
+import { Boxes, Search, ArrowDownCircle, ArrowUpCircle, Settings2, AlertTriangle, CheckCircle2, AlertCircle, Package, Download, Upload } from 'lucide-react';
 import { Card, Badge, Button, Input, Select, Field, Modal, Empty, StatCard } from '@/components/ui';
 import { useAuth, useSegment } from '@/contexts/AuthContext';
 import { formatDate } from '@/lib/format';
@@ -70,7 +70,19 @@ export default function EstoquePage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
+  const [movementType, setMovementType] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Modal importação CSV de saldo inicial
+  const [importOpen, setImportOpen] = useState(false);
+  const [csvText, setCsvText] = useState('produto,quantidade,minimo,unidade\n');
+  const [createMissing, setCreateMissing] = useState(true);
+  const [previewRows, setPreviewRows] = useState<Array<{ line: number; productInput: string; quantity: number; minStock: number; unit: string; isNew: boolean; error: string | null }> | null>(null);
+  const [previewStats, setPreviewStats] = useState<{ validCount: number; errorCount: number } | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState('');
 
   // Modal entrada / saída
   const [moveModal, setMoveModal] = useState<{ product: StockProduct; type: 'ENTRADA' | 'SAIDA' } | null>(null);
@@ -90,6 +102,9 @@ export default function EstoquePage() {
       if (search.trim()) qs.set('search', search.trim());
       if (statusFilter) qs.set('status', statusFilter);
       if (selectedProductId) qs.set('productId', selectedProductId);
+      if (movementType) qs.set('movementType', movementType);
+      if (dateFrom) qs.set('dateFrom', dateFrom);
+      if (dateTo) qs.set('dateTo', dateTo);
 
       const res = await fetch(`/api/stock?${qs.toString()}`);
       const data = await res.json().catch(() => ({}));
@@ -103,7 +118,7 @@ export default function EstoquePage() {
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter, selectedProductId]);
+  }, [search, statusFilter, selectedProductId, movementType, dateFrom, dateTo]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -224,6 +239,56 @@ export default function EstoquePage() {
     }
   };
 
+  const exportReplenishmentCsv = () => {
+    const lowRows = products.filter(
+      (p) => p.controlsStock && (p.availableStock <= 0 || (p.minStock > 0 && p.availableStock <= p.minStock)),
+    );
+    if (lowRows.length === 0) {
+      setFeedback({ type: 'ok', text: 'Nenhum produto abaixo ou igual ao estoque mínimo no momento.' });
+      return;
+    }
+    const header = 'produto;unidade;disponivel;minimo;sugestao_compra';
+    const body = lowRows.map((p) => {
+      const suggestion = Math.max(0, Math.round((p.minStock - p.availableStock) * 1000) / 1000);
+      return `"${p.label.replace(/"/g, '""')}";${p.unit};${p.availableStock};${p.minStock};${suggestion}`;
+    });
+    const blob = new Blob([[header, ...body].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `reposicao-estoque-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const runImportPreview = async (mode: 'preview' | 'commit') => {
+    setImporting(true);
+    setImportError('');
+    try {
+      const res = await fetch('/api/stock/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ csvText, mode, createMissing }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (Array.isArray(data.rows)) {
+        setPreviewRows(data.rows);
+        setPreviewStats({ validCount: data.validCount || 0, errorCount: data.errorCount || 0 });
+      }
+      if (!res.ok) {
+        setImportError(data.error || 'Erro ao validar CSV.');
+        return;
+      }
+      if (mode === 'commit') {
+        setImportOpen(false);
+        setFeedback({ type: 'ok', text: `Saldo inicial importado com sucesso (${data.imported} produto(s)).` });
+        await load();
+      }
+    } finally {
+      setImporting(false);
+    }
+  };
+
   if (!authLoading && !allowed) {
     return (
       <div className="p-5 md:p-8 max-w-4xl mx-auto">
@@ -248,21 +313,44 @@ export default function EstoquePage() {
           <p className="text-slate-500 text-sm mt-1">
             Saldo físico, reservado em pedidos e disponível para venda.
           </p>
+          <p className="text-xs text-slate-500 mt-1">
+            Regra de entrega (TRE): <strong>Entregue</strong> baixa o físico e encerra a reserva ·{' '}
+            <strong>Entrega parcial</strong> baixa só o entregue (restante fica reservado) ·{' '}
+            <strong>Ocorrência</strong> mantém reserva / <strong>Cancelada</strong> libera reserva.
+          </p>
         </div>
 
-        {canEdit && (
-          <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs">
-            <span className="font-semibold text-slate-600">Ao vender sem saldo:</span>
-            <select
-              value={stockRule}
-              onChange={(e) => changeStockRule(e.target.value as 'AVISAR' | 'BLOQUEAR')}
-              className="font-bold text-slate-800 bg-transparent focus:outline-none cursor-pointer"
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" onClick={exportReplenishmentCsv}>
+            <Download size={15} /> Reposição CSV
+          </Button>
+          {canEdit && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setPreviewRows(null);
+                setPreviewStats(null);
+                setImportError('');
+                setImportOpen(true);
+              }}
             >
-              <option value="AVISAR">Avisar (permite fechar)</option>
-              <option value="BLOQUEAR">Bloquear venda</option>
-            </select>
-          </div>
-        )}
+              <Upload size={15} /> Importar CSV
+            </Button>
+          )}
+          {canEdit && (
+            <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs">
+              <span className="font-semibold text-slate-600">Ao vender sem saldo:</span>
+              <select
+                value={stockRule}
+                onChange={(e) => changeStockRule(e.target.value as 'AVISAR' | 'BLOQUEAR')}
+                className="font-bold text-slate-800 bg-transparent focus:outline-none cursor-pointer"
+              >
+                <option value="AVISAR">Avisar (permite fechar)</option>
+                <option value="BLOQUEAR">Bloquear venda</option>
+              </select>
+            </div>
+          )}
+        </div>
       </div>
 
       {feedback && (
@@ -438,11 +526,56 @@ export default function EstoquePage() {
 
       {/* Movimentações recentes / ficha */}
       <Card className="overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-          <h2 className="font-bold text-slate-800 text-sm">
-            {selectedProductId ? 'Movimentações do produto selecionado' : 'Últimas movimentações'}
-          </h2>
-          <span className="text-xs text-slate-400">{movements.length} registro(s)</span>
+        <div className="px-4 py-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="font-bold text-slate-800 text-sm">
+              {selectedProductId ? 'Movimentações do produto selecionado' : 'Histórico e auditoria de movimentações'}
+            </h2>
+            <span className="text-xs text-slate-400">{movements.length} registro(s)</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={movementType}
+              onChange={(e) => setMovementType(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+            >
+              <option value="">Todos os tipos</option>
+              <option value="ENTRADA">Entrada</option>
+              <option value="SAIDA">Saída manual</option>
+              <option value="RESERVA">Reserva</option>
+              <option value="LIBERACAO">Liberação</option>
+              <option value="BAIXA_ENTREGA">Baixa na entrega</option>
+              <option value="AJUSTE">Ajuste</option>
+            </select>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="px-2 py-1 rounded-lg border border-slate-200 text-xs bg-white"
+              title="Data inicial"
+            />
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="px-2 py-1 rounded-lg border border-slate-200 text-xs bg-white"
+              title="Data final"
+            />
+            {(movementType || dateFrom || dateTo || selectedProductId) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMovementType('');
+                  setDateFrom('');
+                  setDateTo('');
+                  setSelectedProductId(null);
+                }}
+                className="text-xs text-brand-600 hover:underline px-1"
+              >
+                Limpar filtros
+              </button>
+            )}
+          </div>
         </div>
         {movements.length === 0 ? (
           <div className="p-6 text-center text-sm text-slate-400">Nenhuma movimentação registrada ainda.</div>
@@ -601,6 +734,95 @@ export default function EstoquePage() {
             </div>
           </form>
         )}
+      </Modal>
+
+      {/* Modal Importação CSV de Saldo Inicial */}
+      <Modal
+        open={importOpen}
+        onClose={() => !importing && setImportOpen(false)}
+        title="Importar saldo inicial (CSV)"
+        maxWidth="max-w-2xl"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-slate-500">
+            Formato: <code>produto,quantidade,minimo,unidade</code> (unidades aceitas: <code>un, cx, kg, m</code>).
+          </p>
+          <textarea
+            rows={5}
+            value={csvText}
+            onChange={(e) => {
+              setCsvText(e.target.value);
+              setPreviewRows(null);
+            }}
+            placeholder={'produto,quantidade,minimo,unidade\nCaixa 60x40x40,100,20,un'}
+            className="w-full rounded-xl border border-slate-200 p-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-brand-500"
+          />
+          <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={createMissing}
+              onChange={(e) => {
+                setCreateMissing(e.target.checked);
+                setPreviewRows(null);
+              }}
+              className="w-4 h-4 rounded border-slate-300 text-brand-600"
+            />
+            Criar produtos novos que ainda não existam no catálogo
+          </label>
+
+          {importError && (
+            <div className="bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg px-3 py-2">
+              {importError}
+            </div>
+          )}
+
+          {previewRows && (
+            <div className="border border-slate-200 rounded-xl overflow-hidden max-h-56 overflow-y-auto">
+              <div className="bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600 flex justify-between">
+                <span>Prévia ({previewRows.length} linha(s))</span>
+                <span>
+                  Válidas: <strong className="text-emerald-700">{previewStats?.validCount || 0}</strong> ·{' '}
+                  Erros: <strong className="text-red-600">{previewStats?.errorCount || 0}</strong>
+                </span>
+              </div>
+              <table className="w-full text-xs">
+                <tbody className="divide-y divide-slate-100">
+                  {previewRows.map((r) => (
+                    <tr key={r.line} className={r.error ? 'bg-red-50/70' : ''}>
+                      <td className="px-3 py-1.5 text-slate-400">L{r.line}</td>
+                      <td className="px-3 py-1.5 font-medium text-slate-800">{r.productInput || '—'}</td>
+                      <td className="px-3 py-1.5">{r.quantity} {r.unit}</td>
+                      <td className="px-3 py-1.5 text-slate-500">mín {r.minStock}</td>
+                      <td className="px-3 py-1.5">
+                        {r.error ? (
+                          <span className="text-red-600 font-medium">{r.error}</span>
+                        ) : r.isNew ? (
+                          <span className="text-blue-600 font-medium">Novo produto</span>
+                        ) : (
+                          <span className="text-emerald-700 font-medium">OK</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setImportOpen(false)}>Fechar</Button>
+            <Button type="button" variant="secondary" disabled={importing} onClick={() => runImportPreview('preview')}>
+              {importing ? 'Validando...' : 'Validar prévia'}
+            </Button>
+            <Button
+              type="button"
+              disabled={importing || !previewRows || (previewStats?.errorCount ?? 1) > 0}
+              onClick={() => runImportPreview('commit')}
+            >
+              Confirmar importação
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

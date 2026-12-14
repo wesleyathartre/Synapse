@@ -43,6 +43,19 @@ export async function GET(req: NextRequest) {
   const productId = req.nextUrl.searchParams.get('productId') || undefined;
   const search = (req.nextUrl.searchParams.get('search') || '').trim().toLowerCase();
   const statusFilter = (req.nextUrl.searchParams.get('status') || '').toUpperCase();
+  const movementType = (req.nextUrl.searchParams.get('movementType') || '').toUpperCase() || undefined;
+  const dateFromRaw = req.nextUrl.searchParams.get('dateFrom') || '';
+  const dateToRaw = req.nextUrl.searchParams.get('dateTo') || '';
+
+  const movementWhere: Record<string, unknown> = { orgId: auth.org.id };
+  if (productId) movementWhere.productId = productId;
+  if (movementType) movementWhere.type = movementType;
+  if (dateFromRaw || dateToRaw) {
+    const createdAt: { gte?: Date; lte?: Date } = {};
+    if (dateFromRaw) createdAt.gte = new Date(`${dateFromRaw}T00:00:00`);
+    if (dateToRaw) createdAt.lte = new Date(`${dateToRaw}T23:59:59.999`);
+    movementWhere.createdAt = createdAt;
+  }
 
   const [products, movements, deficitOrders] = await Promise.all([
     prisma.product.findMany({
@@ -50,9 +63,9 @@ export async function GET(req: NextRequest) {
       orderBy: [{ sort: 'asc' }, { label: 'asc' }],
     }),
     prisma.stockMovement.findMany({
-      where: { orgId: auth.org.id, ...(productId ? { productId } : {}) },
+      where: movementWhere,
       orderBy: { createdAt: 'desc' },
-      take: 60,
+      take: 100,
     }),
     prisma.policy.findMany({
       where: {
