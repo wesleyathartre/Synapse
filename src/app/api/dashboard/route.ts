@@ -24,6 +24,8 @@ export async function GET() {
     dealsByProduct,
     wonByMonth,
     receivableBoletos,
+    manualPoliciesThisMonth,
+    manualPoliciesByMonth,
   ] = await Promise.all([
     // Oportunidades abertas + soma do pipeline
     prisma.deal.aggregate({
@@ -78,6 +80,17 @@ export async function GET() {
       _count: true,
       _sum: { amount: true },
     }),
+    // Pedidos/apólices manuais (sem dealId) no mês para não duplicar com Deal WON
+    prisma.policy.aggregate({
+      where: { ...where, dealId: null, status: { not: 'CANCELADA' }, createdAt: { gte: startOfMonth } },
+      _count: true,
+      _sum: { commission: true, premium: true },
+    }),
+    // Pedidos/apólices manuais (sem dealId) para o gráfico dos últimos 6 meses
+    prisma.policy.findMany({
+      where: { ...where, dealId: null, status: { not: 'CANCELADA' } },
+      select: { createdAt: true, commission: true, premium: true },
+    }),
   ]);
 
   const org = await prisma.organization.findUnique({
@@ -113,14 +126,23 @@ export async function GET() {
       m.premio += w.premium || 0;
     }
   }
+  for (const p of manualPoliciesByMonth) {
+    const d = new Date(p.createdAt);
+    const key = `${d.getFullYear()}-${d.getMonth()}`;
+    const m = months.find((x) => x.key === key);
+    if (m) {
+      m.comissao += p.commission || 0;
+      m.premio += p.premium || 0;
+    }
+  }
 
   return NextResponse.json({
     kpis: {
       pipelineValue: openDeals._sum.premium || 0,
       openDeals: openDeals._count || 0,
-      commissionMonth: wonThisMonth._sum.commission || 0,
-      wonPremiumMonth: wonThisMonth._sum.premium || 0,
-      wonMonth: wonThisMonth._count || 0,
+      commissionMonth: (wonThisMonth._sum.commission || 0) + (manualPoliciesThisMonth._sum.commission || 0),
+      wonPremiumMonth: (wonThisMonth._sum.premium || 0) + (manualPoliciesThisMonth._sum.premium || 0),
+      wonMonth: (wonThisMonth._count || 0) + (manualPoliciesThisMonth._count || 0),
       leads: leadsCount,
       activePolicies,
       tasksToday,
