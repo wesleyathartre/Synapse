@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Plus, Search, UserPlus, ArrowRightCircle, Phone, Mail, Loader2, CheckCircle2, AlertCircle, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Search, UserPlus, ArrowRightCircle, Phone, Mail, Loader2, CheckCircle2, AlertCircle, Pencil, Trash2, MessageSquareText } from 'lucide-react';
 import { Card, Modal, Field, Input, Select, Textarea, Button, Badge, Empty } from '@/components/ui';
+import { WhatsAppOrderModal } from '@/components/WhatsAppOrderModal';
 import { formatDate } from '@/lib/format';
 import { LEAD_STATUS, LEAD_SOURCES, LEAD_TEMP } from '@/lib/constants';
 import { useProducts } from '@/contexts/ProductsContext';
@@ -50,6 +51,7 @@ export default function LeadsPage() {
   const [converting, setConverting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Lead | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [showWaModal, setShowWaModal] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string; clientId?: string } | null>(null);
 
   const load = async () => {
@@ -184,9 +186,14 @@ export default function LeadsPage() {
           <h1 className="text-2xl md:text-3xl font-bold text-slate-800">Leads</h1>
           <p className="text-slate-500 text-sm mt-1">Contatos no topo do funil aguardando qualificação.</p>
         </div>
-        <Button onClick={openCreate}>
-          <Plus size={18} /> Novo lead
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button id="btn-wa-leads" variant="secondary" onClick={() => setShowWaModal(true)}>
+            <MessageSquareText size={18} className="text-emerald-600" /> {labels.whatsappCtaLabel}
+          </Button>
+          <Button onClick={openCreate}>
+            <Plus size={18} /> Novo lead
+          </Button>
+        </div>
       </div>
 
       {feedback && (
@@ -442,6 +449,20 @@ export default function LeadsPage() {
           </div>
         )}
       </Modal>
+      <WhatsAppOrderModal
+        open={showWaModal}
+        onClose={() => setShowWaModal(false)}
+        onCreated={async (res) => {
+          setFeedback({
+            type: 'ok',
+            text: res.reusedClient
+              ? `Cliente "${res.client.name}" reaproveitado pelo telefone e oportunidade "${res.deal.title}" criada no funil!`
+              : `Oportunidade "${res.deal.title}" criada no funil para "${res.client.name}"!`,
+            clientId: res.client.id,
+          });
+          await load();
+        }}
+      />
     </div>
   );
 }

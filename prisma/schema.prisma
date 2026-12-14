@@ -216,6 +216,8 @@ model Deal {
   clientId          String?
   clientName        String
   clientPhone       String?
+  quantity          Int?
+  notes             String?
   ownerId           String
   order             Int       @default(0)      // ordenação dentro da coluna do kanban
   createdAt         DateTime  @default(now())

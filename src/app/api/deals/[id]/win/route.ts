@@ -100,7 +100,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         ownerId: deal.ownerId,
         paymentType,
         installments,
-        notes: `${isSeguros ? 'Gerada' : 'Gerado'} a partir da venda: ${deal.title}`,
+        notes: [
+          `${isSeguros ? 'Gerada' : 'Gerado'} a partir da venda: ${deal.title}`,
+          deal.quantity ? `Quantidade: ${deal.quantity.toLocaleString('pt-BR')}` : '',
+          deal.notes ? `\n${deal.notes}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
       },
     });
 

@@ -48,6 +48,11 @@ export interface SegmentLabels {
   renewalPlural: string;
   winActionTitle: string;
   hasClaims: boolean;
+  whatsappCtaLabel: string;
+  whatsappModalTitle: string;
+  whatsappProductLabel: string;
+  whatsappQtyLabel: string;
+  whatsappValueLabel: string;
 }
 
 export const SEGMENT_LABELS: Record<SegmentCode, SegmentLabels> = {
@@ -68,6 +73,11 @@ export const SEGMENT_LABELS: Record<SegmentCode, SegmentLabels> = {
     renewalPlural: 'Renovações',
     winActionTitle: 'Fechar venda e gerar apólice',
     hasClaims: true,
+    whatsappCtaLabel: 'Nova cotação do WhatsApp',
+    whatsappModalTitle: 'Nova cotação a partir do WhatsApp',
+    whatsappProductLabel: 'Ramo / Produto',
+    whatsappQtyLabel: 'Quantidade / Itens (opcional)',
+    whatsappValueLabel: 'Prêmio citado (R$)',
   },
   INDUSTRIA_DISTRIBUIDORA: {
     code: 'INDUSTRIA_DISTRIBUIDORA',
@@ -86,6 +96,11 @@ export const SEGMENT_LABELS: Record<SegmentCode, SegmentLabels> = {
     renewalPlural: 'Recompras previstas',
     winActionTitle: 'Fechar venda e gerar pedido',
     hasClaims: false,
+    whatsappCtaLabel: 'Novo pedido a partir do WhatsApp',
+    whatsappModalTitle: 'Novo pedido a partir do WhatsApp',
+    whatsappProductLabel: 'Produto',
+    whatsappQtyLabel: 'Quantidade',
+    whatsappValueLabel: 'Valor citado (R$)',
   },
 };
 

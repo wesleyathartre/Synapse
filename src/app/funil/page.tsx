@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Plus, GripVertical, Phone, Loader2, Trophy, CheckCircle2, AlertCircle, Trash2, Pencil } from 'lucide-react';
-import { Modal, Field, Input, Select, Button, Badge } from '@/components/ui';
+import { Plus, GripVertical, Phone, Loader2, Trophy, CheckCircle2, AlertCircle, Trash2, Pencil, MessageSquareText } from 'lucide-react';
+import { Modal, Field, Input, Select, Textarea, Button, Badge } from '@/components/ui';
+import { WhatsAppOrderModal } from '@/components/WhatsAppOrderModal';
 import { money, moneyShort, formatDate, cx } from '@/lib/format';
 import { STAGES } from '@/lib/constants';
 import { useProducts } from '@/contexts/ProductsContext';
@@ -22,6 +23,8 @@ interface Deal {
   clientId: string | null;
   clientName: string;
   clientPhone: string | null;
+  quantity?: number | null;
+  notes?: string | null;
 }
 
 interface ClientOpt {
@@ -42,6 +45,8 @@ const emptyForm = (defaultProduct = 'AUTO') => ({
   commission: '',
   probability: '50',
   expectedCloseDate: '',
+  quantity: '',
+  notes: '',
 });
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -87,6 +92,7 @@ export default function FunilPage() {
   const [winSaving, setWinSaving] = useState(false);
   const [deleteDeal, setDeleteDeal] = useState<Deal | null>(null);
   const [deletingDeal, setDeletingDeal] = useState(false);
+  const [showWaModal, setShowWaModal] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const load = async () => {
@@ -202,6 +208,8 @@ export default function FunilPage() {
       commission: deal.commission ? String(deal.commission) : '',
       probability: String(deal.probability ?? 50),
       expectedCloseDate: deal.expectedCloseDate ? deal.expectedCloseDate.slice(0, 10) : '',
+      quantity: deal.quantity ? String(deal.quantity) : '',
+      notes: deal.notes || '',
     });
     setShowForm(true);
   };
@@ -214,6 +222,7 @@ export default function FunilPage() {
         ...form,
         value: isSeguros ? form.value : form.premium,
         commission: isSeguros ? form.commission : 0,
+        quantity: form.quantity ? Number(form.quantity) : null,
       };
       const res = await fetch(editingDeal ? `/api/deals/${editingDeal.id}` : '/api/deals', {
         method: editingDeal ? 'PUT' : 'POST',
@@ -272,9 +281,14 @@ export default function FunilPage() {
               : `${openDeals.length} em andamento · ${wonDeals.length} ganhas · ${money(totalPipeline)} em pipeline`}
           </p>
         </div>
-        <Button onClick={openCreateDeal}>
-          <Plus size={18} /> Nova oportunidade
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button id="btn-wa-funil" variant="secondary" onClick={() => setShowWaModal(true)}>
+            <MessageSquareText size={18} className="text-emerald-600" /> {labels.whatsappCtaLabel}
+          </Button>
+          <Button onClick={openCreateDeal}>
+            <Plus size={18} /> Nova oportunidade
+          </Button>
+        </div>
       </div>
 
       {feedback && (
@@ -398,6 +412,14 @@ export default function FunilPage() {
                             )}
                           </div>
                           <p className="text-sm font-semibold text-slate-800 mt-2 leading-snug">{deal.clientName}</p>
+                          {deal.title && (
+                            <p className="text-xs text-slate-500 mt-0.5 truncate" title={deal.title}>{deal.title}</p>
+                          )}
+                          {deal.quantity ? (
+                            <span className="inline-block mt-1 text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                              Qtd: {deal.quantity.toLocaleString('pt-BR')}
+                            </span>
+                          ) : null}
                           {deal.clientPhone && (
                             <p className="text-xs text-slate-400 flex items-center gap-1 mt-0.5">
                               <Phone size={11} /> {deal.clientPhone}
@@ -500,6 +522,9 @@ export default function FunilPage() {
                 <Input type="number" step="0.01" value={form.commission} onChange={(e) => setForm({ ...form, commission: e.target.value })} placeholder="0,00" />
               </Field>
             )}
+            <Field label={labels.whatsappQtyLabel}>
+              <Input type="number" min="1" step="1" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} placeholder="Opcional" />
+            </Field>
             <Field label="Probabilidade (%)">
               <Input type="number" min="0" max="100" value={form.probability} onChange={(e) => setForm({ ...form, probability: e.target.value })} />
             </Field>
@@ -507,6 +532,9 @@ export default function FunilPage() {
               <Input type="date" value={form.expectedCloseDate} onChange={(e) => setForm({ ...form, expectedCloseDate: e.target.value })} />
             </Field>
           </div>
+          <Field label="Observações / conversa original">
+            <Textarea rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Detalhes do pedido ou texto copiado do WhatsApp..." />
+          </Field>
           {!editingDeal && clients.length === 0 && (
             <p className="text-xs text-amber-600 bg-amber-50 rounded-lg px-3 py-2">
               Cadastre um cliente antes de criar uma oportunidade (ou converta um lead).
@@ -633,6 +661,19 @@ export default function FunilPage() {
           </div>
         )}
       </Modal>
+      <WhatsAppOrderModal
+        open={showWaModal}
+        onClose={() => setShowWaModal(false)}
+        onCreated={async (res) => {
+          setFeedback({
+            type: 'ok',
+            text: res.reusedClient
+              ? `Cliente "${res.client.name}" reaproveitado pelo telefone e oportunidade "${res.deal.title}" criada no funil!`
+              : `Oportunidade "${res.deal.title}" adicionada ao funil!`,
+          });
+          await Promise.all([load(), loadClients()]);
+        }}
+      />
     </div>
   );
 }

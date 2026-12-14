@@ -55,6 +55,23 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
         ? new Date(body.expectedCloseDate)
         : existing.expectedCloseDate;
 
+  const nextQuantity =
+    body.quantity === undefined
+      ? existing.quantity
+      : body.quantity === '' || body.quantity === null
+        ? null
+        : (() => {
+            const q = Math.round(Number(body.quantity));
+            return Number.isFinite(q) && q > 0 ? Math.min(q, 10_000_000) : null;
+          })();
+
+  const nextNotes =
+    body.notes === undefined
+      ? existing.notes
+      : typeof body.notes === 'string' && body.notes.trim()
+        ? body.notes.trim()
+        : null;
+
   const deal = await prisma.deal.update({
     where: { id: params.id },
     data: {
@@ -66,6 +83,8 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       commission: body.commission !== undefined ? toMoney(body.commission) : existing.commission,
       probability: body.probability !== undefined ? toPercent(body.probability, existing.probability) : existing.probability,
       expectedCloseDate: nextCloseDate,
+      quantity: nextQuantity,
+      notes: nextNotes,
       clientName: body.clientName !== undefined && String(body.clientName).trim() ? String(body.clientName).trim() : existing.clientName,
       clientPhone: body.clientPhone !== undefined ? (body.clientPhone || null) : existing.clientPhone,
     },

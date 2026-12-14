@@ -30,6 +30,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Informe o cliente' }, { status: 400 });
   }
 
+  const qtyNum = body.quantity !== undefined && body.quantity !== '' && body.quantity !== null
+    ? Math.round(Number(body.quantity))
+    : null;
+  const quantity = qtyNum && Number.isFinite(qtyNum) && qtyNum > 0 ? Math.min(qtyNum, 10_000_000) : null;
+
   const product = body.product || 'AUTO';
   const deal = await prisma.deal.create({
     data: {
@@ -41,6 +46,8 @@ export async function POST(req: NextRequest) {
       commission: toMoney(body.commission),
       probability: toPercent(body.probability, 50),
       expectedCloseDate: body.expectedCloseDate ? new Date(body.expectedCloseDate) : null,
+      quantity,
+      notes: typeof body.notes === 'string' && body.notes.trim() ? body.notes.trim() : null,
       clientId: body.clientId || null,
       clientName: body.clientName,
       clientPhone: body.clientPhone || null,
