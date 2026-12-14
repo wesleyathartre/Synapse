@@ -31,28 +31,28 @@ import {
 } from 'lucide-react';
 
 export const NAV = [
-  { href: '/',          label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/',           label: 'Dashboard',  icon: LayoutDashboard },
   { href: '/assistente', label: 'Assistente', icon: Sparkles },
-  { href: '/funil',     label: 'Funil',     icon: KanbanSquare },
-  { href: '/leads',     label: 'Leads',     icon: UserPlus },
-  { href: '/clientes',  label: 'Clientes',  icon: Users },
-  { href: '/apolices',  label: 'Apólices',  icon: FileText },
-  { href: '/estoque',   label: 'Estoque',   icon: Boxes },
-  { href: '/logistica', label: 'Logística', icon: Truck },
-  { href: '/sinistros', label: 'Sinistros', icon: ShieldAlert },
-  { href: '/boletos',   label: 'Boletos',   icon: Receipt },
+  { href: '/leads',      label: 'Leads',      icon: UserPlus },
+  { href: '/clientes',   label: 'Clientes',   icon: Users },
+  { href: '/funil',      label: 'Funil',      icon: KanbanSquare },
+  { href: '/apolices',   label: 'Apólices',   icon: FileText },
+  { href: '/estoque',    label: 'Estoque',    icon: Boxes },
+  { href: '/logistica',  label: 'Logística',  icon: Truck },
+  { href: '/sinistros',  label: 'Sinistros',  icon: ShieldAlert },
+  { href: '/boletos',    label: 'Boletos',    icon: Receipt },
   { href: '/financeiro', label: 'Financeiro', icon: Wallet },
-  { href: '/tarefas',   label: 'Tarefas',   icon: CheckSquare },
+  { href: '/tarefas',    label: 'Tarefas',    icon: CheckSquare },
 ];
 
 // Itens visíveis apenas para administradores
 export const ADMIN_NAV = [
+  { href: '/produtos',     label: 'Produtos',     icon: Package },
+  { href: '/seguradoras',  label: 'Seguradoras',  icon: ShieldCheck },
+  { href: '/importacao',   label: 'Importação',   icon: Upload },
+  { href: '/usuarios',     label: 'Usuários',     icon: UserCog },
   { href: '/minha-pagina', label: 'Minha Página', icon: Globe },
-  { href: '/usuarios',   label: 'Usuários',   icon: UserCog },
-  { href: '/produtos',   label: 'Produtos',   icon: Package },
-  { href: '/seguradoras', label: 'Seguradoras', icon: ShieldCheck },
-  { href: '/importacao', label: 'Importação', icon: Upload },
-  { href: '/sdr',        label: 'SDR',        icon: Bot },
+  { href: '/sdr',          label: 'SDR',          icon: Bot },
 ];
 
 // Itens visíveis apenas para o OWNER (dono da plataforma)

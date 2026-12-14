@@ -43,6 +43,21 @@ export async function DELETE(_req: NextRequest, { params }: { params: { code: st
     );
   }
 
+  const [policyCount, dealCount, moveCount] = await Promise.all([
+    prisma.policy.count({ where: { orgId: user.orgId, product: existing.code } }),
+    prisma.deal.count({ where: { orgId: user.orgId, product: existing.code } }),
+    prisma.stockMovement.count({ where: { orgId: user.orgId, productId: existing.id } }),
+  ]);
+
+  if (policyCount > 0 || dealCount > 0 || moveCount > 0) {
+    return NextResponse.json(
+      {
+        error: `Este produto possui vínculos (${policyCount} pedido(s), ${dealCount} oportunidade(s), ${moveCount} movimentação(ões) de estoque) e não pode ser excluído. Desative-o no botão ao lado.`,
+      },
+      { status: 409 },
+    );
+  }
+
   await prisma.product.delete({ where: { orgId_code: { orgId: user.orgId, code: params.code } } });
   return NextResponse.json({ ok: true });
 }

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth, useSegment } from '@/contexts/AuthContext';
 import { useProducts, ProductItem } from '@/contexts/ProductsContext';
 import { Card, Badge, Button, Input, Select, Field, Modal, Empty } from '@/components/ui';
-import { Package, Plus, Trash2, Pencil, Loader2, Search } from 'lucide-react';
+import { Package, Plus, Trash2, Pencil, Loader2, Search, CheckCircle2, AlertCircle } from 'lucide-react';
 
 const EMOJI_SUGGESTIONS_SEGUROS = ['🏷️', '🚗', '🏍️', '🚚', '⛵', '🏠', '🏢', '🏭', '🌾', '🛠️', '❤️', '🩺', '🦷', '📱', '💻', '🚲', '🐶', '✈️', '🛡️', '🔑', '📋', '🏦', '💰', '📈', '🏡', '🚛', '🧾', '🩹'];
 const EMOJI_SUGGESTIONS_INDUSTRIA = ['📦', '📐', '🚚', '🏭', '🛠️', '🏷️', '🧾', '📋', '🛒', '🏗️', '🧱', '🪵', '⚙️', '🧰', '🗃️', '📫'];
@@ -32,6 +32,8 @@ export default function ProdutosPage() {
   const [form, setForm] = useState<FormState>({ label: '', emoji: '🏷️', color: '#2451eb', category: 'DIVERSOS' });
   const [saving, setSaving] = useState(false);
   const [busyCode, setBusyCode] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ProductItem | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -48,13 +50,17 @@ export default function ProdutosPage() {
     return q ? products.filter((p) => p.label.toLowerCase().includes(q)) : products;
   }, [products, search]);
 
-  const grouped = useMemo(
-    () =>
-      categories
-        .map((c) => ({ ...c, items: filtered.filter((p) => p.category === c.key) }))
-        .filter((g) => g.items.length > 0),
-    [categories, filtered],
-  );
+  const grouped = useMemo(() => {
+    const knownKeys = new Set(categories.map((c) => c.key));
+    const list = categories
+      .map((c) => ({ ...c, items: filtered.filter((p) => p.category === c.key) }))
+      .filter((g) => g.items.length > 0);
+    const others = filtered.filter((p) => !knownKeys.has(p.category));
+    if (others.length > 0) {
+      list.push({ key: '_OUTROS', label: 'Outros', items: others });
+    }
+    return list;
+  }, [categories, filtered]);
 
   const openNew = () => {
     setEditing(null);
@@ -107,12 +113,21 @@ export default function ProdutosPage() {
     }
   };
 
-  const remove = async (p: ProductItem) => {
-    if (!confirm(`Excluir o produto "${p.label}"? Esta ação não pode ser desfeita.`)) return;
-    setBusyCode(p.code);
+  const confirmRemove = async () => {
+    if (!deleteTarget) return;
+    setBusyCode(deleteTarget.code);
+    setFeedback(null);
     try {
-      const res = await fetch(`/api/products/${p.code}`, { method: 'DELETE' });
-      if (res.ok) await refresh();
+      const res = await fetch(`/api/products/${deleteTarget.code}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setFeedback({ type: 'ok', text: `Produto "${deleteTarget.label}" excluído.` });
+        setDeleteTarget(null);
+        await refresh();
+      } else {
+        setFeedback({ type: 'err', text: data.error || 'Não foi possível excluir este produto.' });
+        setDeleteTarget(null);
+      }
     } finally {
       setBusyCode(null);
     }
@@ -147,6 +162,24 @@ export default function ProdutosPage() {
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
+
+      {feedback && (
+        <div
+          className={`mb-4 rounded-xl px-4 py-3 text-sm flex items-center justify-between gap-3 border ${
+            feedback.type === 'ok'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-red-50 border-red-200 text-red-700'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {feedback.type === 'ok' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+            {feedback.text}
+          </span>
+          <button type="button" onClick={() => setFeedback(null)} className="text-xs opacity-70 hover:opacity-100">
+            Fechar
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div className="p-8 flex justify-center text-slate-400"><Loader2 className="animate-spin" /></div>
@@ -188,7 +221,7 @@ export default function ProdutosPage() {
                       <Pencil size={16} />
                     </button>
                     {p.custom && (
-                      <button onClick={() => remove(p)} disabled={busyCode === p.code} title="Excluir" className="p-2 text-slate-400 hover:text-red-600 transition-colors">
+                      <button type="button" onClick={() => setDeleteTarget(p)} disabled={busyCode === p.code} title="Excluir" className="p-2 text-slate-400 hover:text-red-600 transition-colors">
                         <Trash2 size={16} />
                       </button>
                     )}
@@ -265,6 +298,33 @@ export default function ProdutosPage() {
             <Button type="submit" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={!!deleteTarget}
+        onClose={() => !busyCode && setDeleteTarget(null)}
+        title="Excluir produto"
+        icon={<Trash2 size={18} className="text-red-600" />}
+        maxWidth="max-w-md"
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Tem certeza que deseja excluir o produto <strong className="text-slate-800">{deleteTarget.label}</strong>?
+            </p>
+            <p className="text-xs text-slate-500">
+              Se ele já tiver pedidos, negócios ou movimentações de estoque vinculadas, a exclusão será bloqueada e você poderá desativá-lo sem perder o histórico.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="secondary" disabled={!!busyCode} onClick={() => setDeleteTarget(null)}>
+                Cancelar
+              </Button>
+              <Button type="button" variant="danger" disabled={!!busyCode} onClick={confirmRemove}>
+                {busyCode ? 'Excluindo...' : 'Excluir produto'}
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );
