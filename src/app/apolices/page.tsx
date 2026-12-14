@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Plus, Search, FileText, Loader2, CalendarClock, Paperclip, Upload, Download, Trash2, CheckCircle2, AlertCircle, Truck } from 'lucide-react';
+import { Plus, Search, FileText, Loader2, CalendarClock, Paperclip, Upload, Download, Trash2, CheckCircle2, AlertCircle, Truck, Ban } from 'lucide-react';
 import { Card, Modal, Field, Input, Select, Button, Badge, Empty } from '@/components/ui';
 import { money, formatDate, daysUntil } from '@/lib/format';
 import { POLICY_STATUS } from '@/lib/constants';
@@ -96,6 +96,8 @@ export default function ApolicesPage() {
   const [attachError, setAttachError] = useState('');
   const [deletePolicy, setDeletePolicy] = useState<Policy | null>(null);
   const [deletingPolicy, setDeletingPolicy] = useState(false);
+  const [cancelPolicy, setCancelPolicy] = useState<Policy | null>(null);
+  const [cancellingPolicy, setCancellingPolicy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [delivPolicy, setDelivPolicy] = useState<Policy | null>(null);
   const [delivForm, setDelivForm] = useState({ mode: 'ENTREGA', address: '', city: '', state: '', zip: '', window: '', date: '', notes: '' });
@@ -445,6 +447,16 @@ export default function ApolicesPage() {
                           >
                             <Paperclip size={16} />
                           </button>
+                          {p.status !== 'CANCELADA' && (
+                            <button
+                              type="button"
+                              title={`Cancelar ${labels.itemSingular.toLowerCase()}`}
+                              onClick={() => { setFeedback(null); setCancelPolicy(p); }}
+                              className="p-2 text-slate-400 hover:text-amber-600"
+                            >
+                              <Ban size={16} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             title={`Excluir ${labels.itemSingular.toLowerCase()}`}
@@ -651,6 +663,65 @@ export default function ApolicesPage() {
             <Button type="button" variant="secondary" onClick={() => setAttachPolicy(null)}>Fechar</Button>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={!!cancelPolicy}
+        onClose={() => !cancellingPolicy && setCancelPolicy(null)}
+        title={isSeguros ? 'Cancelar apólice' : 'Cancelar pedido'}
+        icon={<Ban size={18} className="text-amber-600" />}
+        maxWidth="max-w-md"
+      >
+        {cancelPolicy && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Confirmar cancelamento de <strong className="text-slate-800">{cancelPolicy.number}</strong> ({cancelPolicy.clientName})?
+            </p>
+            {!isSeguros && (
+              <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+                Se houver estoque reservado para este pedido, a reserva será liberada imediatamente para o saldo disponível.
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="secondary" disabled={cancellingPolicy} onClick={() => setCancelPolicy(null)}>
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                disabled={cancellingPolicy}
+                onClick={async () => {
+                  setCancellingPolicy(true);
+                  try {
+                    const res = await fetch(`/api/policies/${cancelPolicy.id}`, {
+                      method: 'PUT',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ status: 'CANCELADA' }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.ok) {
+                      setFeedback({
+                        type: 'ok',
+                        text: isSeguros
+                          ? `Apólice ${cancelPolicy.number} cancelada.`
+                          : `Pedido ${cancelPolicy.number} cancelado e reserva liberada.`,
+                      });
+                      setCancelPolicy(null);
+                      await load();
+                    } else {
+                      setFeedback({ type: 'err', text: data.error || 'Erro ao cancelar.' });
+                      setCancelPolicy(null);
+                    }
+                  } finally {
+                    setCancellingPolicy(false);
+                  }
+                }}
+              >
+                {cancellingPolicy ? <><Loader2 size={15} className="animate-spin" /> Cancelando...</> : 'Confirmar cancelamento'}
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       <Modal

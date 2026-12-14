@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Boxes, Search, ArrowDownCircle, ArrowUpCircle, Settings2, AlertTriangle, CheckCircle2, AlertCircle, Package, Download, Upload } from 'lucide-react';
 import { Card, Badge, Button, Input, Select, Field, Modal, Empty, StatCard } from '@/components/ui';
 import { useAuth, useSegment } from '@/contexts/AuthContext';
+import { useProducts } from '@/contexts/ProductsContext';
 import { formatDate } from '@/lib/format';
 import { STOCK_MOVEMENT_LABELS } from '@/lib/stock';
 
@@ -57,6 +58,7 @@ const STATUS_META: Record<string, { label: string; color: string }> = {
 
 export default function EstoquePage() {
   const { loading: authLoading } = useAuth();
+  const { refresh: refreshProducts } = useProducts();
   const labels = useSegment();
   const allowed = labels.code === 'INDUSTRIA_DISTRIBUIDORA';
 
@@ -282,7 +284,7 @@ export default function EstoquePage() {
       if (mode === 'commit') {
         setImportOpen(false);
         setFeedback({ type: 'ok', text: `Saldo inicial importado com sucesso (${data.imported} produto(s)).` });
-        await load();
+        await Promise.all([load(), refreshProducts()]);
       }
     } finally {
       setImporting(false);
