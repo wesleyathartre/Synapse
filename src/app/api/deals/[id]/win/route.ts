@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ownerScope } from '@/lib/scope';
 import { parseDueDate, addMonthsSafeUTC, todayBrazilYMD } from '@/lib/domain-rules';
+import { toMoney } from '@/lib/validation';
 import { sendDeliveryToTre } from '@/lib/tre';
 import { reserveForOrder, StockConflictError } from '@/lib/stock';
 
@@ -57,10 +58,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     select: { segment: true, treEnabled: true, stockRule: true },
   });
   const isSeguros = !org || org.segment === 'SEGUROS';
-  const prefix = isSeguros ? 'AP' : 'PED';
-  const itemWord = isSeguros ? 'Apólice' : 'Pedido';
+  const isImob = org?.segment === 'IMOBILIARIA';
+  const prefix = isSeguros ? 'AP' : isImob ? 'IMOB' : 'PED';
+  const itemWord = isSeguros ? 'Apólice' : isImob ? 'Fechamento' : 'Pedido';
 
-  const canDeliver = !isSeguros && !!org?.treEnabled;
+  const canDeliver = org?.segment === 'INDUSTRIA_DISTRIBUIDORA' && !!org?.treEnabled;
   const deliveryMode = canDeliver && body.deliveryMode ? String(body.deliveryMode).toUpperCase() : null;
   const dAddress = String(body.deliveryAddress ?? client.address ?? '').trim();
   const dCity = String(body.deliveryCity ?? client.city ?? '').trim();
@@ -98,8 +100,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const installments = Math.max(1, Number(body.installments) || 1);
 
   const orderQty = deal.quantity ?? (body.quantity ? Math.max(1, Math.round(Number(body.quantity))) : null);
+  const propertyId = body.propertyId || deal.propertyId || null;
+  const negotiatedValue = toMoney(body.negotiatedValue ?? deal.premium ?? deal.value);
+  const imobCommission = isImob
+    ? (toMoney(body.commission) || deal.commission || Math.round(negotiatedValue * 0.06 * 100) / 100)
+    : (deal.commission || 0);
+  const receivableTotal = isImob ? imobCommission : (deal.premium || 0);
 
-  // Transação: cria apólice, reserva estoque (indústria), marca venda como ganha, (opcional) gera boletos
+  // Transação: cria apólice/fechamento, reserva estoque (indústria), marca venda como ganha, (opcional) gera boletos
   let result: { policy: any; boletosCount: number };
   try {
     result = await prisma.$transaction(async (tx) => {
@@ -110,12 +118,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
           insurer: String(body.insurer || '').trim(),
           clientId: client.id,
           clientName: client.name,
-          premium: deal.premium || 0,
-          commission: deal.commission || 0,
+          premium: receivableTotal,
+          commission: imobCommission,
           startDate,
           endDate,
           status: computeStatus(endDate),
           dealId: deal.id,
+          propertyId,
           orgId: deal.orgId,
           ownerId: deal.ownerId,
           paymentType,
@@ -135,6 +144,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
             : {}),
           notes: [
             `${isSeguros ? 'Gerada' : 'Gerado'} a partir da venda: ${deal.title}`,
+            isImob && negotiatedValue > 0 ? `Valor negociado do imóvel: R$ ${negotiatedValue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` : '',
             orderQty ? `Quantidade: ${orderQty.toLocaleString('pt-BR')}` : '',
             deal.notes ? `\n${deal.notes}` : '',
           ]
@@ -142,6 +152,17 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
             .join('\n'),
         },
       });
+
+      if (isImob && propertyId) {
+        const prop = await tx.property.findFirst({ where: { id: propertyId, orgId: deal.orgId } });
+        if (prop) {
+          const isRent = deal.product === 'LOCACAO_IMOVEL' || prop.purpose === 'LOCACAO';
+          await tx.property.update({
+            where: { id: prop.id },
+            data: { status: isRent ? 'LOCADO' : 'VENDIDO' },
+          });
+        }
+      }
 
       const reservation = await reserveForOrder(tx, {
         orgId: deal.orgId,
@@ -171,12 +192,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       });
 
       let boletosCount = 0;
-      if (body.generateBoletos && (deal.premium || 0) > 0) {
+      if (body.generateBoletos && receivableTotal > 0) {
         const defaultFirstDue = new Date(startDate);
         defaultFirstDue.setUTCDate(defaultFirstDue.getUTCDate() + 30);
         const firstDue = body.firstDueDate ? parseDueDate(body.firstDueDate) : defaultFirstDue;
         const dates = buildInstallmentDates(firstDue, paymentType, installments);
-        const perParcel = Math.round(((deal.premium || 0) / dates.length) * 100) / 100;
+        const perParcel = Math.round((receivableTotal / dates.length) * 100) / 100;
         await tx.boleto.createMany({
           data: dates.map((date, i) => ({
             clientId: client.id,

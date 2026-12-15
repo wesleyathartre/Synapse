@@ -5,7 +5,7 @@
  * segmento INDUSTRIA_DISTRIBUIDORA (comercial B2B + financeiro, sem ERP fabril).
  */
 
-export const SEGMENTS = ['SEGUROS', 'INDUSTRIA_DISTRIBUIDORA'] as const;
+export const SEGMENTS = ['SEGUROS', 'INDUSTRIA_DISTRIBUIDORA', 'IMOBILIARIA'] as const;
 export type SegmentCode = (typeof SEGMENTS)[number];
 
 export function isSegmentCode(v: unknown): v is SegmentCode {
@@ -28,6 +28,12 @@ export const SEGMENT_OPTIONS: { code: SegmentCode; label: string; shortLabel: st
     label: 'Indústria & Distribuidora',
     shortLabel: 'Indústria / Dist.',
     description: 'Leads, funil, pedidos, fornecedores, boletos e financeiro comercial B2B.',
+  },
+  {
+    code: 'IMOBILIARIA',
+    label: 'Imobiliária',
+    shortLabel: 'Imobiliária',
+    description: 'Interessados, imóveis, visitas agendadas, propostas, fechamentos e comissão.',
   },
 ];
 
@@ -101,6 +107,29 @@ export const SEGMENT_LABELS: Record<SegmentCode, SegmentLabels> = {
     whatsappProductLabel: 'Produto',
     whatsappQtyLabel: 'Quantidade',
     whatsappValueLabel: 'Valor citado (R$)',
+  },
+  IMOBILIARIA: {
+    code: 'IMOBILIARIA',
+    orgSingular: 'Imobiliária',
+    orgPlural: 'Imobiliárias',
+    sellerSingular: 'Corretor',
+    sellerHeaderSubtitle: 'Imobiliária',
+    itemSingular: 'Fechamento',
+    itemPlural: 'Fechamentos',
+    supplierSingular: 'Proprietário',
+    supplierPlural: 'Proprietários',
+    dealValueLabel: 'Valor negociado',
+    dealValueField: 'Valor do imóvel / locação (R$)',
+    secondaryValueLabel: 'Comissão',
+    renewalSingular: 'Retorno',
+    renewalPlural: 'Retornos',
+    winActionTitle: 'Fechar venda / locação e gerar comissão',
+    hasClaims: false,
+    whatsappCtaLabel: 'Novo interessado do WhatsApp',
+    whatsappModalTitle: 'Novo interessado a partir do WhatsApp',
+    whatsappProductLabel: 'Finalidade',
+    whatsappQtyLabel: 'Quartos (opcional)',
+    whatsappValueLabel: 'Orçamento citado (R$)',
   },
 };
 

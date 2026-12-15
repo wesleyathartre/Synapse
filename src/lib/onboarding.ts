@@ -19,6 +19,15 @@ export async function seedOrgCatalog(
     segment = normalizeSegment(org?.segment);
   }
 
+  if (segment === 'IMOBILIARIA') {
+    const imobProducts = [
+      { orgId, code: 'VENDA_IMOVEL', label: 'Venda de Imóvel', color: '#2563eb', emoji: '🏠', category: 'DIVERSOS', custom: true, sort: 0 },
+      { orgId, code: 'LOCACAO_IMOVEL', label: 'Locação de Imóvel', color: '#0891b2', emoji: '🔑', category: 'DIVERSOS', custom: true, sort: 1 },
+    ];
+    const products = await prisma.product.createMany({ data: imobProducts, skipDuplicates: true });
+    return { products: products.count, insurers: 0 };
+  }
+
   if (segment === 'INDUSTRIA_DISTRIBUIDORA') {
     const productData = Object.entries(INDUSTRIA_PRODUCTS).map(([code, p], i) => ({
       orgId,

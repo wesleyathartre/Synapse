@@ -50,6 +50,9 @@ interface DashboardData {
     receivableAmount?: number;
     receivableCount?: number;
     lowStockCount?: number;
+    visitsWeekCount?: number;
+    availablePropertiesCount?: number;
+    staleLeadsCount?: number;
   };
   renewals: any[];
   pipelineByStage: { stage: string; _count: number; _sum: { premium: number } }[];
@@ -71,6 +74,7 @@ export default function DashboardPage() {
   const { user } = useAuth();
   const labels = useSegment();
   const isSeguros = labels.code === 'SEGUROS';
+  const isImob = labels.code === 'IMOBILIARIA';
   const router = useRouter();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -182,9 +186,9 @@ export default function DashboardPage() {
           accent="brand"
         />
         <StatCard
-          label={isSeguros ? 'Comissão no mês' : 'Vendas no mês'}
-          value={moneyShort(isSeguros ? kpis.commissionMonth : (kpis.wonPremiumMonth ?? 0))}
-          hint={`${kpis.wonMonth} negócios ganhos`}
+          label={isSeguros ? 'Comissão no mês' : isImob ? 'Comissão no mês' : 'Vendas no mês'}
+          value={moneyShort(isSeguros || isImob ? kpis.commissionMonth : (kpis.wonPremiumMonth ?? 0))}
+          hint={`${kpis.wonMonth} ${isImob ? 'fechamentos' : 'negócios ganhos'}`}
           icon={<DollarSign size={20} />}
           accent="emerald"
         />
@@ -195,13 +199,25 @@ export default function DashboardPage() {
           icon={<Users size={20} />}
           accent="violet"
         />
-        <StatCard
-          label={isSeguros ? 'Apólices ativas' : 'Pedidos ativos'}
-          value={kpis.activePolicies}
-          hint={`${kpis.renewalsCount} ${isSeguros ? 'renovações a vencer' : 'recompras próximas'}`}
-          icon={<FileText size={20} />}
-          accent="sky"
-        />
+        {isImob ? (
+          <Link href="/imoveis" className="block">
+            <StatCard
+              label="Imóveis disponíveis"
+              value={kpis.availablePropertiesCount ?? 0}
+              hint="Ver carteira de imóveis"
+              icon={<FileText size={20} />}
+              accent="sky"
+            />
+          </Link>
+        ) : (
+          <StatCard
+            label={isSeguros ? 'Apólices ativas' : 'Pedidos ativos'}
+            value={kpis.activePolicies}
+            hint={`${kpis.renewalsCount} ${isSeguros ? 'renovações a vencer' : 'recompras próximas'}`}
+            icon={<FileText size={20} />}
+            accent="sky"
+          />
+        )}
       </div>
 
       {/* KPIs secundários */}
@@ -215,14 +231,14 @@ export default function DashboardPage() {
         />
         {!isSeguros && (
           <StatCard
-            label="A receber"
+            label={isImob ? 'Comissão a receber' : 'A receber'}
             value={moneyShort(kpis.receivableAmount ?? 0)}
             hint={`${kpis.receivableCount ?? 0} boletos em aberto`}
             icon={<Receipt size={20} />}
             accent="emerald"
           />
         )}
-        {!isSeguros && (
+        {labels.code === 'INDUSTRIA_DISTRIBUIDORA' && (
           <Link href="/estoque?status=BAIXO" className="block">
             <StatCard
               label="Produtos em estoque baixo"
@@ -233,13 +249,36 @@ export default function DashboardPage() {
             />
           </Link>
         )}
-        <StatCard
-          label={isSeguros ? 'Renovações (30 dias)' : 'Recompras (30 dias)'}
-          value={kpis.renewalsCount}
-          hint="Oportunidade de recompra"
-          icon={<CalendarClock size={20} />}
-          accent="red"
-        />
+        {isImob ? (
+          <>
+            <Link href="/visitas" className="block">
+              <StatCard
+                label="Visitas na semana"
+                value={kpis.visitsWeekCount ?? 0}
+                hint="Agenda dos próximos 7 dias"
+                icon={<CalendarClock size={20} />}
+                accent="brand"
+              />
+            </Link>
+            <Link href="/leads" className="block">
+              <StatCard
+                label="Leads sem contato (5+ dias)"
+                value={kpis.staleLeadsCount ?? 0}
+                hint="Precisam de retorno"
+                icon={<AlertTriangle size={20} />}
+                accent={(kpis.staleLeadsCount ?? 0) > 0 ? 'red' : 'emerald'}
+              />
+            </Link>
+          </>
+        ) : (
+          <StatCard
+            label={isSeguros ? 'Renovações (30 dias)' : 'Recompras (30 dias)'}
+            value={kpis.renewalsCount}
+            hint="Oportunidade de recompra"
+            icon={<CalendarClock size={20} />}
+            accent="red"
+          />
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">

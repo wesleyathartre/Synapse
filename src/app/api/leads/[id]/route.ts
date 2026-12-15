@@ -36,6 +36,10 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       status: body.status ?? existing.status,
       temp: body.temp ?? existing.temp,
       notes: body.notes !== undefined ? (String(body.notes || '').trim() || null) : existing.notes,
+      budget: body.budget !== undefined ? (body.budget === '' || body.budget === null ? null : Math.max(0, Number(body.budget))) : existing.budget,
+      desiredNeighborhood: body.desiredNeighborhood !== undefined ? (String(body.desiredNeighborhood || '').trim() || null) : existing.desiredNeighborhood,
+      desiredPropertyType: body.desiredPropertyType !== undefined ? (body.desiredPropertyType ? String(body.desiredPropertyType).trim().toUpperCase() : null) : existing.desiredPropertyType,
+      desiredBedrooms: body.desiredBedrooms !== undefined ? (body.desiredBedrooms === '' || body.desiredBedrooms === null ? null : Math.max(0, Math.round(Number(body.desiredBedrooms)))) : existing.desiredBedrooms,
     },
   });
   return NextResponse.json(lead);

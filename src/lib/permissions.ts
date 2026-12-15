@@ -19,6 +19,8 @@ export const OPTIONAL_MODULES: ModuleDef[] = [
   { key: 'leads', label: 'Leads', href: '/leads' },
   { key: 'clientes', label: 'Clientes', href: '/clientes' },
   { key: 'apolices', label: 'Apólices', href: '/apolices' },
+  { key: 'imoveis', label: 'Imóveis', href: '/imoveis' },
+  { key: 'visitas', label: 'Visitas', href: '/visitas' },
   { key: 'estoque', label: 'Estoque', href: '/estoque' },
   { key: 'logistica', label: 'Logística', href: '/logistica' },
   { key: 'sinistros', label: 'Sinistros', href: '/sinistros' },

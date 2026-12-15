@@ -158,9 +158,45 @@ export const STAGES: { key: string; label: string; color: string }[] = [
   { key: 'GANHO', label: 'Ganho', color: '#16a34a' },
 ];
 
+export const IMOBILIARIA_STAGES: { key: string; label: string; color: string }[] = [
+  { key: 'NOVO', label: 'Novo lead', color: '#64748b' },
+  { key: 'QUALIFICADO', label: 'Qualificado', color: '#2451eb' },
+  { key: 'VISITA_AGENDADA', label: 'Visita agendada', color: '#7c3aed' },
+  { key: 'VISITOU', label: 'Visitou', color: '#0891b2' },
+  { key: 'PROPOSTA', label: 'Proposta', color: '#ca8a04' },
+  { key: 'NEGOCIACAO', label: 'Negociação', color: '#ea580c' },
+  { key: 'GANHO', label: 'Fechado', color: '#16a34a' },
+];
+
 export const STAGE_MAP: Record<string, { label: string; color: string }> = Object.fromEntries(
-  STAGES.map((s) => [s.key, { label: s.label, color: s.color }]),
+  [...STAGES, ...IMOBILIARIA_STAGES].map((s) => [s.key, { label: s.label, color: s.color }]),
 );
+
+export const PROPERTY_TYPES: Record<string, string> = {
+  APARTAMENTO: 'Apartamento',
+  CASA: 'Casa',
+  TERRENO: 'Terreno',
+  COMERCIAL: 'Comercial',
+};
+
+export const PROPERTY_PURPOSES: Record<string, string> = {
+  VENDA: 'Venda',
+  LOCACAO: 'Locação',
+  AMBOS: 'Venda e Locação',
+};
+
+export const PROPERTY_STATUS: Record<string, { label: string; color: string }> = {
+  DISPONIVEL: { label: 'Disponível', color: 'emerald' },
+  RESERVADO: { label: 'Reservado', color: 'amber' },
+  VENDIDO: { label: 'Vendido', color: 'blue' },
+  LOCADO: { label: 'Locado', color: 'violet' },
+};
+
+export const VISIT_OUTCOMES: Record<string, { label: string; color: string }> = {
+  GOSTOU: { label: 'Gostou', color: 'emerald' },
+  NAO_GOSTOU: { label: 'Não gostou', color: 'red' },
+  VAI_PROPOR: { label: 'Vai propor', color: 'amber' },
+};
 
 export const LEAD_STATUS: Record<string, { label: string; color: string }> = {
   NOVO: { label: 'Novo', color: 'slate' },

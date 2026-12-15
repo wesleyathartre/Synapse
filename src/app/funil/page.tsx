@@ -5,7 +5,7 @@ import { Plus, GripVertical, Phone, Loader2, Trophy, CheckCircle2, AlertCircle, 
 import { Modal, Field, Input, Select, Textarea, Button, Badge } from '@/components/ui';
 import { WhatsAppOrderModal } from '@/components/WhatsAppOrderModal';
 import { money, moneyShort, formatDate, cx } from '@/lib/format';
-import { STAGES } from '@/lib/constants';
+import { STAGES, IMOBILIARIA_STAGES } from '@/lib/constants';
 import { useProducts } from '@/contexts/ProductsContext';
 import { useSegment, useAuth } from '@/contexts/AuthContext';
 
@@ -21,6 +21,7 @@ interface Deal {
   probability: number;
   expectedCloseDate: string | null;
   clientId: string | null;
+  propertyId?: string | null;
   clientName: string;
   clientPhone: string | null;
   quantity?: number | null;
@@ -38,6 +39,7 @@ interface ClientOpt {
 
 const emptyForm = (defaultProduct = 'AUTO') => ({
   clientId: '',
+  propertyId: '',
   clientName: '',
   clientPhone: '',
   title: '',
@@ -67,6 +69,8 @@ const plusOneYearStr = () => {
 };
 const emptyWinForm = (isSeguros = true) => ({
   clientId: '',
+  propertyId: '',
+  commission: '',
   insurer: '',
   number: '',
   startDate: todayStr(),
@@ -90,9 +94,12 @@ export default function FunilPage() {
   const { org } = useAuth();
   const labels = useSegment();
   const isSeguros = labels.code === 'SEGUROS';
-  const treEnabled = !isSeguros && !!org?.treEnabled;
+  const isImob = labels.code === 'IMOBILIARIA';
+  const stagesList = isImob ? IMOBILIARIA_STAGES : STAGES;
+  const treEnabled = labels.code === 'INDUSTRIA_DISTRIBUIDORA' && !!org?.treEnabled;
   const [deals, setDeals] = useState<Deal[]>([]);
   const [clients, setClients] = useState<ClientOpt[]>([]);
+  const [properties, setProperties] = useState<Array<{ id: string; code: string; title?: string | null; neighborhood: string; price: number; status: string }>>([]);
   const [insurers, setInsurers] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -136,7 +143,13 @@ export default function FunilPage() {
     load();
     loadClients();
     loadInsurers();
-  }, []);
+    if (isImob) {
+      fetch('/api/properties')
+        .then((r) => r.json())
+        .then((j) => setProperties(Array.isArray(j.data) ? j.data : []))
+        .catch(() => undefined);
+    }
+  }, [isImob]);
 
 
   const byStage = (stage: string) => deals.filter((d) => d.stage === stage);
@@ -175,6 +188,10 @@ export default function FunilPage() {
     setWinForm({
       ...emptyWinForm(isSeguros),
       clientId: deal.clientId || '',
+      propertyId: deal.propertyId || '',
+      commission: isImob
+        ? String(deal.commission > 0 ? deal.commission : Math.round((deal.premium || 0) * 0.06 * 100) / 100 || '')
+        : '',
       deliveryAddress: cli?.address || '',
       deliveryCity: cli?.city || '',
       deliveryState: cli?.state || '',
@@ -234,6 +251,7 @@ export default function FunilPage() {
     setEditingDeal(deal);
     setForm({
       clientId: deal.clientId || '',
+      propertyId: deal.propertyId || '',
       clientName: deal.clientName || '',
       clientPhone: deal.clientPhone || '',
       title: deal.title || '',
@@ -257,7 +275,7 @@ export default function FunilPage() {
       const payload = {
         ...form,
         value: isSeguros ? form.value : form.premium,
-        commission: isSeguros ? form.commission : 0,
+        commission: isSeguros || isImob ? form.commission : 0,
         quantity: form.quantity ? Number(form.quantity) : null,
       };
       const res = await fetch(editingDeal ? `/api/deals/${editingDeal.id}` : '/api/deals', {
@@ -352,7 +370,7 @@ export default function FunilPage() {
       ) : (
         <div className="flex-1 overflow-x-auto pb-4">
           <div className="flex gap-4 h-full min-w-max">
-            {STAGES.map((stage) => {
+            {stagesList.map((stage) => {
               const items = byStage(stage.key);
               const isOver = overStage === stage.key;
               return (
@@ -650,6 +668,35 @@ export default function FunilPage() {
                 />
               </Field>
             </div>
+
+            {isImob && (
+              <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 space-y-3">
+                <p className="text-xs text-blue-900">
+                  <strong>Comissão a receber:</strong> os boletos e o lançamento no Financeiro são gerados apenas sobre a comissão da imobiliária (não sobre o valor total do imóvel).
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Field label="Imóvel fechado">
+                    <Select value={winForm.propertyId} onChange={(e) => setWinForm({ ...winForm, propertyId: e.target.value })}>
+                      <option value="">Opcional...</option>
+                      {properties.map((p) => (
+                        <option key={p.id} value={p.id}>{p.code} — {p.title || p.neighborhood}</option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Comissão a receber (R$) *">
+                    <Input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={winForm.commission}
+                      onChange={(e) => setWinForm({ ...winForm, commission: e.target.value })}
+                      required={isImob}
+                      placeholder="Ex.: 18000"
+                    />
+                  </Field>
+                </div>
+              </div>
+            )}
 
             <label className="flex items-center gap-2 text-sm text-slate-700">
               <input

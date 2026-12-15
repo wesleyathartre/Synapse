@@ -98,6 +98,10 @@ export async function GET() {
     select: { segment: true },
   });
   let lowStockCount = 0;
+  let visitsWeekCount = 0;
+  let availablePropertiesCount = 0;
+  let staleLeadsCount = 0;
+
   if (org?.segment === 'INDUSTRIA_DISTRIBUIDORA') {
     const stockProducts = await prisma.product.findMany({
       where: { orgId: user.orgId, active: true, controlsStock: true },
@@ -107,6 +111,25 @@ export async function GET() {
       const available = p.physicalStock - p.reservedStock;
       return available <= 0 || (p.minStock > 0 && available <= p.minStock);
     }).length;
+  } else if (org?.segment === 'IMOBILIARIA') {
+    const in7 = new Date(startOfDay.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const fiveDaysAgo = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000);
+    const [vw, ap, sl] = await Promise.all([
+      prisma.activity.count({
+        where: { ...where, type: 'VISITA', done: false, dueDate: { gte: startOfDay, lte: in7 } },
+      }),
+      prisma.property.count({ where: { orgId: user.orgId, status: 'DISPONIVEL' } }),
+      prisma.lead.count({
+        where: {
+          ...where,
+          status: { in: ['NOVO', 'EM_CONTATO', 'QUALIFICADO'] },
+          updatedAt: { lt: fiveDaysAgo },
+        },
+      }),
+    ]);
+    visitsWeekCount = vw;
+    availablePropertiesCount = ap;
+    staleLeadsCount = sl;
   }
 
   // Agrega ganhas por mês (últimos 6 meses)
@@ -150,6 +173,9 @@ export async function GET() {
       receivableAmount: receivableBoletos._sum.amount || 0,
       receivableCount: receivableBoletos._count || 0,
       lowStockCount,
+      visitsWeekCount,
+      availablePropertiesCount,
+      staleLeadsCount,
     },
     renewals,
     pipelineByStage,

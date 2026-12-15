@@ -5,8 +5,8 @@ import Link from 'next/link';
 import { Plus, Search, UserPlus, ArrowRightCircle, Phone, Mail, Loader2, CheckCircle2, AlertCircle, Pencil, Trash2, MessageSquareText } from 'lucide-react';
 import { Card, Modal, Field, Input, Select, Textarea, Button, Badge, Empty } from '@/components/ui';
 import { WhatsAppOrderModal } from '@/components/WhatsAppOrderModal';
-import { formatDate } from '@/lib/format';
-import { LEAD_STATUS, LEAD_SOURCES, LEAD_TEMP } from '@/lib/constants';
+import { formatDate, money } from '@/lib/format';
+import { LEAD_STATUS, LEAD_SOURCES, LEAD_TEMP, PROPERTY_TYPES } from '@/lib/constants';
 import { useProducts } from '@/contexts/ProductsContext';
 import { useSegment } from '@/contexts/AuthContext';
 
@@ -20,6 +20,10 @@ interface Lead {
   status: string;
   temp: string;
   notes?: string | null;
+  budget?: number | null;
+  desiredNeighborhood?: string | null;
+  desiredPropertyType?: string | null;
+  desiredBedrooms?: number | null;
   createdAt: string;
 }
 
@@ -32,12 +36,18 @@ const emptyForm = (defaultInterest = 'AUTO') => ({
   temp: 'MORNO',
   status: 'NOVO',
   notes: '',
+  budget: '',
+  desiredNeighborhood: '',
+  desiredPropertyType: '',
+  desiredBedrooms: '',
 });
 
 export default function LeadsPage() {
   const { map: PRODUCTS, groups: PRODUCT_GROUPS, defaultProductCode } = useProducts();
   const labels = useSegment();
+  const isImob = labels.code === 'IMOBILIARIA';
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [availProps, setAvailProps] = useState<Array<{ id: string; type: string; neighborhood: string; price: number; bedrooms?: number | null }>>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -62,6 +72,11 @@ export default function LeadsPage() {
     const res = await fetch(`/api/leads?${params}`);
     const data = await res.json();
     setLeads(Array.isArray(data.data) ? data.data : []);
+    if (isImob) {
+      const pRes = await fetch('/api/properties?status=DISPONIVEL');
+      const pJson = await pRes.json().catch(() => ({}));
+      setAvailProps(Array.isArray(pJson.data) ? pJson.data : []);
+    }
     setLoading(false);
   };
 
@@ -87,6 +102,10 @@ export default function LeadsPage() {
       temp: lead.temp,
       status: lead.status,
       notes: lead.notes || '',
+      budget: lead.budget != null ? String(lead.budget) : '',
+      desiredNeighborhood: lead.desiredNeighborhood || '',
+      desiredPropertyType: lead.desiredPropertyType || '',
+      desiredBedrooms: lead.desiredBedrooms != null ? String(lead.desiredBedrooms) : '',
     });
     setFormError('');
     setShowForm(true);
@@ -278,6 +297,25 @@ export default function LeadsPage() {
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-800">{lead.name}</p>
                         <p className="text-xs text-slate-400 md:hidden">{displayPhone}</p>
+                        {isImob && (lead.desiredNeighborhood || lead.budget || lead.desiredPropertyType) && (
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            {[
+                              lead.desiredPropertyType ? (PROPERTY_TYPES[lead.desiredPropertyType] || lead.desiredPropertyType) : null,
+                              lead.desiredNeighborhood,
+                              lead.desiredBedrooms ? `${lead.desiredBedrooms}+ qts` : null,
+                              lead.budget ? `até ${money(lead.budget)}` : null,
+                            ].filter(Boolean).join(' · ')}
+                            {(() => {
+                              const matches = availProps.filter((p) =>
+                                (!lead.desiredPropertyType || p.type === lead.desiredPropertyType) &&
+                                (!lead.desiredNeighborhood || p.neighborhood.toLowerCase().includes(lead.desiredNeighborhood.toLowerCase())) &&
+                                (!lead.budget || p.price <= lead.budget * 1.1) &&
+                                (!lead.desiredBedrooms || (p.bedrooms || 0) >= lead.desiredBedrooms),
+                              ).length;
+                              return matches > 0 ? ` · ${matches} imóvel(is) compatível(is)` : '';
+                            })()}
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-3 hidden md:table-cell text-slate-600">
                         <span className="flex items-center gap-1"><Phone size={12} className="text-slate-400" />{displayPhone}</span>
@@ -377,6 +415,25 @@ export default function LeadsPage() {
               </Field>
             )}
           </div>
+          {isImob && (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
+              <Field label="Orçamento (R$)">
+                <Input type="number" min="0" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} placeholder="400000" />
+              </Field>
+              <Field label="Bairro desejado">
+                <Input value={form.desiredNeighborhood} onChange={(e) => setForm({ ...form, desiredNeighborhood: e.target.value })} placeholder="Centro" />
+              </Field>
+              <Field label="Tipo de imóvel">
+                <Select value={form.desiredPropertyType} onChange={(e) => setForm({ ...form, desiredPropertyType: e.target.value })}>
+                  <option value="">Qualquer</option>
+                  {Object.entries(PROPERTY_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </Select>
+              </Field>
+              <Field label="Quartos mín.">
+                <Input type="number" min="0" value={form.desiredBedrooms} onChange={(e) => setForm({ ...form, desiredBedrooms: e.target.value })} placeholder="2" />
+              </Field>
+            </div>
+          )}
           <Field label="Observações">
             <Textarea rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           </Field>

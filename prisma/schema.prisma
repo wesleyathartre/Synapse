@@ -17,7 +17,7 @@ model Organization {
   id          String    @id @default(cuid())
   name        String
   slug        String    @unique // identificador amigável (ex.: pupo-corretora)
-  segment     String    @default("SEGUROS")      // SEGUROS | INDUSTRIA_DISTRIBUIDORA
+  segment     String    @default("SEGUROS")      // SEGUROS | INDUSTRIA_DISTRIBUIDORA | IMOBILIARIA
   plan        String    @default("PROFISSIONAL") // ESSENCIAL | PROFISSIONAL | EMPRESARIAL
   status      String    @default("TRIAL")        // TRIAL | ACTIVE | SUSPENDED
   seatLimit   Int       @default(5)              // limite de usuários do plano
@@ -146,6 +146,12 @@ model Lead {
   notes     String?
   ownerId   String
 
+  // Perfil de interesse (usado em IMOBILIARIA)
+  budget              Float?
+  desiredNeighborhood String?
+  desiredPropertyType String?
+  desiredBedrooms     Int?
+
   // ---- Campos SDR (Fase 2 — preenchidos pelo agente de pré-atendimento) ----
   sdrStatus          String?   // NOVO | EM_TRIAGEM | QUALIFICADO | TRANSFERIDO | DESCARTADO
   sdrScore           Int?      // 0-100
@@ -190,14 +196,21 @@ model Client {
   state     String?
   notes     String?
   ownerId   String
+
+  // Perfil de interesse (usado em IMOBILIARIA)
+  budget              Float?
+  desiredNeighborhood String?
+  desiredPropertyType String?
+  desiredBedrooms     Int?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   owner    User     @relation(fields: [ownerId], references: [id])
   deals    Deal[]
   policies Policy[]
-  boletos  Boleto[]
-  claims   Claim[]
+  boletos    Boleto[]
+  claims     Claim[]
+  properties Property[]
 
   @@index([ownerId])
   @@index([orgId])
@@ -218,6 +231,7 @@ model Deal {
   expectedCloseDate DateTime?
   lostReason        String?
   clientId          String?
+  propertyId        String?
   clientName        String
   clientPhone       String?
   quantity          Int?
@@ -254,6 +268,7 @@ model Policy {
   endDate         DateTime // data de renovação
   status          String   @default("ATIVA") // ATIVA | A_VENCER | VENCIDA | CANCELADA | RENOVADA
   dealId          String?
+  propertyId      String?
   ownerId         String
   notes           String?
   // Parcelamento — para gerar boletos automáticos
@@ -363,15 +378,18 @@ model Activity {
   dueDate     DateTime
   done        Boolean  @default(false)
   doneAt      DateTime?
-  dealId      String?
-  clientId    String?
-  leadId      String?
-  ownerId     String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  dealId       String?
+  clientId     String?
+  leadId       String?
+  propertyId   String?
+  visitOutcome String? // GOSTOU | NAO_GOSTOU | VAI_PROPOR
+  ownerId      String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  owner User  @relation(fields: [ownerId], references: [id])
-  deal  Deal? @relation(fields: [dealId], references: [id])
+  owner    User      @relation(fields: [ownerId], references: [id])
+  deal     Deal?     @relation(fields: [dealId], references: [id])
+  property Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
 
   @@index([done])
   @@index([dueDate])
@@ -601,5 +619,35 @@ model IntegrationLog {
 
   @@index([createdAt])
   @@index([orgId])
+}
+
+// ==================== IMÓVEIS (segmento IMOBILIARIA) ====================
+model Property {
+  id            String   @id @default(cuid())
+  orgId         String
+  code          String
+  title         String?
+  type          String   @default("APARTAMENTO") // CASA | APARTAMENTO | TERRENO | COMERCIAL
+  purpose       String   @default("VENDA")       // VENDA | LOCACAO | AMBOS
+  neighborhood  String
+  city          String   @default("")
+  price         Float    @default(0)
+  bedrooms      Int?
+  bathrooms     Int?
+  parkingSpaces Int?
+  areaM2        Float?
+  status        String   @default("DISPONIVEL")  // DISPONIVEL | RESERVADO | VENDIDO | LOCADO
+  ownerClientId String?
+  photoUrl      String?
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  ownerClient Client?    @relation(fields: [ownerClientId], references: [id], onDelete: SetNull)
+  activities  Activity[]
+
+  @@unique([orgId, code])
+  @@index([orgId])
+  @@index([status])
 }
 

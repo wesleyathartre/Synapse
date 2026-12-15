@@ -49,6 +49,7 @@ export async function POST(req: NextRequest) {
       quantity,
       notes: typeof body.notes === 'string' && body.notes.trim() ? body.notes.trim() : null,
       clientId: body.clientId || null,
+      propertyId: body.propertyId || null,
       clientName: body.clientName,
       clientPhone: body.clientPhone || null,
       orgId: user.orgId,

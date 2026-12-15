@@ -346,6 +346,15 @@ function matchProductFromCatalog(
     };
   }
 
+  if (segment === 'IMOBILIARIA') {
+    const isRent = /\b(aluguel|alugar|locacao|locar|inquilino)\b/.test(norm);
+    const code = isRent && has('LOCACAO_IMOVEL') ? 'LOCACAO_IMOVEL' : has('VENDA_IMOVEL') ? 'VENDA_IMOVEL' : outrosCode;
+    return {
+      codigo: code,
+      texto: cleanUnclearExcerpt(text) || (isRent ? 'Interesse em locação' : 'Interesse em compra'),
+    };
+  }
+
   // Segmento SEGUROS
   const seguroMap: [RegExp, string][] = [
     [/\b(auto|carro|veiculo|onix|hb20|corolla|gol|civic|fipe)\b/, 'AUTO'],

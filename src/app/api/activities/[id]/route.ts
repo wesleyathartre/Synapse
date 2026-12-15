@@ -15,6 +15,12 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     data.done = !!body.done;
     data.doneAt = body.done ? new Date() : null;
   }
+  if (body.visitOutcome !== undefined) {
+    data.visitOutcome = body.visitOutcome || null;
+  }
+  if (body.description !== undefined) {
+    data.description = body.description ?? null;
+  }
   const activity = await prisma.activity.update({ where: { id: params.id }, data });
   return NextResponse.json(activity);
 }
@@ -34,6 +40,8 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       title: body.title,
       description: body.description ?? null,
       dueDate: body.dueDate ? new Date(body.dueDate) : undefined,
+      propertyId: body.propertyId !== undefined ? (body.propertyId || null) : undefined,
+      visitOutcome: body.visitOutcome !== undefined ? (body.visitOutcome || null) : undefined,
     },
   });
   return NextResponse.json(activity);

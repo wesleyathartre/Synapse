@@ -28,6 +28,8 @@ import {
   Tag,
   Truck,
   Boxes,
+  Home,
+  CalendarDays,
 } from 'lucide-react';
 
 export const NAV = [
@@ -37,6 +39,8 @@ export const NAV = [
   { href: '/clientes',   label: 'Clientes',   icon: Users },
   { href: '/funil',      label: 'Funil',      icon: KanbanSquare },
   { href: '/apolices',   label: 'Apólices',   icon: FileText },
+  { href: '/imoveis',    label: 'Imóveis',    icon: Home },
+  { href: '/visitas',    label: 'Visitas',    icon: CalendarDays },
   { href: '/estoque',    label: 'Estoque',    icon: Boxes },
   { href: '/logistica',  label: 'Logística',  icon: Truck },
   { href: '/sinistros',  label: 'Sinistros',  icon: ShieldAlert },
@@ -86,8 +90,17 @@ export function Sidebar() {
             (item.href !== '/sinistros' || labels.hasClaims) &&
             (item.href !== '/estoque' || labels.code === 'INDUSTRIA_DISTRIBUIDORA') &&
             (item.href !== '/logistica' || (labels.code === 'INDUSTRIA_DISTRIBUIDORA' && !!org?.treEnabled)) &&
+            (item.href !== '/imoveis' || labels.code === 'IMOBILIARIA') &&
+            (item.href !== '/visitas' || labels.code === 'IMOBILIARIA') &&
+            (item.href !== '/apolices' || labels.code !== 'IMOBILIARIA') &&
+            (item.href !== '/boletos' || labels.code !== 'IMOBILIARIA') &&
             canAccessKey(user.role, user.permissions, moduleKeyForPath(item.href) || ''),
         );
+  const visibleAdminNav = ADMIN_NAV.filter(
+    (item) =>
+      (item.href !== '/produtos' || labels.code !== 'IMOBILIARIA') &&
+      (item.href !== '/seguradoras' || labels.code !== 'IMOBILIARIA'),
+  );
 
   return (
     <aside className="hidden md:flex w-60 shrink-0 bg-slate-900 text-white flex-col h-full">
@@ -139,7 +152,7 @@ export function Sidebar() {
         {user?.role === 'ADMIN' && (
           <div className="pt-3 mt-3 border-t border-white/10">
             <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Administração</p>
-            {ADMIN_NAV.map((item) => {
+            {visibleAdminNav.map((item) => {
               const active = pathname === item.href;
               return (
                 <Link
@@ -235,12 +248,21 @@ export function MobileNav() {
             (item.href !== '/sinistros' || labels.hasClaims) &&
             (item.href !== '/estoque' || labels.code === 'INDUSTRIA_DISTRIBUIDORA') &&
             (item.href !== '/logistica' || (labels.code === 'INDUSTRIA_DISTRIBUIDORA' && !!org?.treEnabled)) &&
+            (item.href !== '/imoveis' || labels.code === 'IMOBILIARIA') &&
+            (item.href !== '/visitas' || labels.code === 'IMOBILIARIA') &&
+            (item.href !== '/apolices' || labels.code !== 'IMOBILIARIA') &&
+            (item.href !== '/boletos' || labels.code !== 'IMOBILIARIA') &&
             canAccessKey(user.role, user.permissions, moduleKeyForPath(item.href) || ''),
         );
+  const visibleAdminNav = ADMIN_NAV.filter(
+    (item) =>
+      (item.href !== '/produtos' || labels.code !== 'IMOBILIARIA') &&
+      (item.href !== '/seguradoras' || labels.code !== 'IMOBILIARIA'),
+  );
   const items = !ready
     ? []
     : user.role === 'ADMIN'
-      ? [...visibleNav, ...ADMIN_NAV]
+      ? [...visibleNav, ...visibleAdminNav]
       : user.role === 'OWNER'
         ? [...visibleNav, ...OWNER_NAV]
         : visibleNav;

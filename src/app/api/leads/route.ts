@@ -39,6 +39,7 @@ export async function POST(req: NextRequest) {
   if (!body.interest) {
     const org = await prisma.organization.findUnique({ where: { id: user.orgId }, select: { segment: true } });
     if (org?.segment === 'INDUSTRIA_DISTRIBUIDORA') defaultInterest = 'FABRICACAO_PROPRIA';
+    else if (org?.segment === 'IMOBILIARIA') defaultInterest = 'VENDA_IMOVEL';
   }
 
   const lead = await prisma.lead.create({
@@ -51,6 +52,10 @@ export async function POST(req: NextRequest) {
       status: body.status || 'NOVO',
       temp: body.temp || 'MORNO',
       notes: body.notes || null,
+      budget: body.budget !== '' && body.budget != null ? Math.max(0, Number(body.budget)) : null,
+      desiredNeighborhood: body.desiredNeighborhood ? String(body.desiredNeighborhood).trim() : null,
+      desiredPropertyType: body.desiredPropertyType ? String(body.desiredPropertyType).trim().toUpperCase() : null,
+      desiredBedrooms: body.desiredBedrooms !== '' && body.desiredBedrooms != null ? Math.max(0, Math.round(Number(body.desiredBedrooms))) : null,
       orgId: user.orgId,
       ownerId: user.id,
     },
